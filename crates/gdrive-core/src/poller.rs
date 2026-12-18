@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use crate::db::{AccountStore, StoreError};
 use crate::ingest::{apply_changes, ingest_files_batch, ingest_shared_drives, ChangedEntry, IngestSummary};
 
 pub const KV_BOOTSTRAP_COMPLETE: &str = "bootstrap_complete";
+pub const KV_MY_DRIVE_ROOT_ID: &str = "my_drive_root_id";
 pub const KV_MY_DRIVE_PAGE_TOKEN: &str = "my_drive_page_token";
 pub const KV_QUOTA_USED_BYTES: &str = "quota_used_bytes";
 pub const KV_QUOTA_TOTAL_BYTES: &str = "quota_total_bytes";
@@ -35,6 +37,7 @@ pub struct ChangePoller {
     store: AccountStore,
     account_email: String,
     wake: Arc<Notify>,
+    paused: Arc<AtomicBool>,
     on_changes: Option<ChangeCallback>,
 }
 
@@ -50,8 +53,14 @@ impl ChangePoller {
             store,
             account_email: account_email.into(),
             wake: Arc::new(Notify::new()),
+            paused: Arc::new(AtomicBool::new(false)),
             on_changes,
         }
+    }
+
+    pub fn with_pause_flag(mut self, paused: Arc<AtomicBool>) -> Self {
+        self.paused = paused;
+        self
     }
 
     pub fn wake_handle(&self) -> Arc<Notify> {
@@ -85,6 +94,14 @@ impl ChangePoller {
             }
         }
 
+        let root_id = self.client.get_my_drive_root_id().await?;
+        let my_drive_root_id = if !root_id.is_empty() {
+            self.store.set_kv(KV_MY_DRIVE_ROOT_ID, &root_id).await?;
+            Some(root_id)
+        } else {
+            None
+        };
+
         // Capture My Drive startPageToken BEFORE listing files
         let my_drive_token = self.client.get_start_page_token(None).await?;
 
@@ -107,7 +124,13 @@ impl ChangePoller {
                 .client
                 .list_files_bootstrap("trashed = false", Some(&sd.id))
                 .await?;
-            let res = ingest_files_batch(&self.store, &self.account_email, &sd_files, None).await?;
+            let res = ingest_files_batch(
+                &self.store,
+                &self.account_email,
+                &sd_files,
+                my_drive_root_id.as_deref(),
+            )
+            .await?;
             total.upserted += res.upserted;
             total.changed_entries.extend(res.changed_entries);
         }
@@ -117,7 +140,13 @@ impl ChangePoller {
             .client
             .list_files_bootstrap("trashed = false", None)
             .await?;
-        let res = ingest_files_batch(&self.store, &self.account_email, &user_files, None).await?;
+        let res = ingest_files_batch(
+            &self.store,
+            &self.account_email,
+            &user_files,
+            my_drive_root_id.as_deref(),
+        )
+        .await?;
         total.upserted += res.upserted;
         total.changed_entries.extend(res.changed_entries);
 
@@ -154,9 +183,17 @@ impl ChangePoller {
             }
         };
 
+        let my_drive_root_id = self.store.get_kv(KV_MY_DRIVE_ROOT_ID).await?;
+
         let (changes, next_token) = self.client.list_changes(&token, None).await?;
         if !changes.is_empty() {
-            let applied = apply_changes(&self.store, &self.account_email, &changes, None).await?;
+            let applied = apply_changes(
+                &self.store,
+                &self.account_email,
+                &changes,
+                my_drive_root_id.as_deref(),
+            )
+            .await?;
             total.upserted += applied.upserted;
             total.removed += applied.removed;
             total.changed_entries.extend(applied.changed_entries);
@@ -183,8 +220,13 @@ impl ChangePoller {
             let (sd_changes, next_sd_tok) =
                 self.client.list_changes(&drive_tok, Some(&drive_id)).await?;
             if !sd_changes.is_empty() {
-                let applied =
-                    apply_changes(&self.store, &self.account_email, &sd_changes, None).await?;
+                let applied = apply_changes(
+                    &self.store,
+                    &self.account_email,
+                    &sd_changes,
+                    my_drive_root_id.as_deref(),
+                )
+                .await?;
                 total.upserted += applied.upserted;
                 total.removed += applied.removed;
                 total.changed_entries.extend(applied.changed_entries);
@@ -217,8 +259,10 @@ impl ChangePoller {
 
     /// Runs the adaptive background polling loop (15s active -> 60s idle) until cancelled.
     pub async fn run_loop(&self, mut shutdown: tokio::sync::watch::Receiver<bool>) {
-        if let Err(err) = self.ensure_bootstrapped().await {
-            warn!(email = %self.account_email, error = %err, "initial bootstrap failed; will retry");
+        if !self.paused.load(Ordering::Relaxed) {
+            if let Err(err) = self.ensure_bootstrapped().await {
+                warn!(email = %self.account_email, error = %err, "initial bootstrap failed; will retry");
+            }
         }
 
         let mut consecutive_idle = 0u32;
@@ -230,8 +274,8 @@ impl ChangePoller {
             };
 
             tokio::select! {
-                _ = shutdown.changed() => {
-                    if *shutdown.borrow() {
+                res = shutdown.changed() => {
+                    if res.is_err() || *shutdown.borrow() {
                         break;
                     }
                 }
@@ -243,6 +287,9 @@ impl ChangePoller {
 
             if *shutdown.borrow() {
                 break;
+            }
+            if self.paused.load(Ordering::Relaxed) {
+                continue;
             }
 
             if self
@@ -313,13 +360,21 @@ mod tests {
             .await;
 
         Mock::given(method("GET"))
+            .and(path("/drive/v3/files/root"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "0A-my-root" })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
             .and(path("/drive/v3/files"))
+            .and(query_param("includeItemsFromAllDrives", "false"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "files": [{
                     "id": "file-1",
                     "name": "Architecture",
                     "mimeType": "application/vnd.google-apps.document",
-                    "parents": ["root"],
+                    "parents": ["0A-my-root"],
+                    "sharedWithMeTime": "2026-01-01T00:00:00Z",
                     "headRevisionId": "r1"
                 }]
             })))
@@ -384,5 +439,25 @@ mod tests {
             .unwrap()
             .expect("notes.txt added via changes.list");
         assert_eq!(notes.remote_size, 42);
+
+        // Dropping shutdown_tx must exit run_loop cleanly instead of spinning
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let paused = Arc::new(AtomicBool::new(true));
+        let loop_poller = ChangePoller::new(
+            DriveClient::with_base_url(
+                reqwest::Client::builder().no_proxy().build().unwrap(),
+                server.uri(),
+                Arc::new(StaticTokenProvider("tok".into())),
+                RetryPolicy::fast_for_tests(),
+            ),
+            store,
+            "alex@example.com",
+            None,
+        )
+        .with_pause_flag(paused);
+        drop(tx);
+        tokio::time::timeout(Duration::from_secs(1), loop_poller.run_loop(rx))
+            .await
+            .expect("run_loop exits promptly when shutdown sender is dropped");
     }
 }

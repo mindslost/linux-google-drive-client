@@ -44,7 +44,7 @@ pub async fn ingest_shared_drives(
     let now = Utc::now().timestamp();
     let mut tx = store.writer().begin().await?;
 
-    let mut siblings: Vec<SiblingNameInput> = drives
+    let siblings: Vec<SiblingNameInput> = drives
         .iter()
         .filter(|d| !d.hidden)
         .map(|d| SiblingNameInput {
@@ -55,7 +55,6 @@ pub async fn ingest_shared_drives(
             is_folder: true,
         })
         .collect();
-    siblings.sort_by(|a, b| a.file_id.cmp(&b.file_id));
     let resolved_names = resolve_sibling_names(siblings);
 
     for drive in drives {
@@ -77,13 +76,49 @@ pub async fn ingest_shared_drives(
         .await?;
 
         if drive.hidden {
+            if let Some(row) = sqlx::query(
+                "SELECT inode, posix_name FROM drive_items WHERE file_id = ?1 AND trashed = 0",
+            )
+            .bind(&drive.id)
+            .fetch_optional(&mut *tx)
+            .await?
+            {
+                let ino: i64 = row.try_get("inode")?;
+                let posix_name: String = row.try_get("posix_name")?;
+                sqlx::query("UPDATE drive_items SET trashed = 1 WHERE inode = ?1")
+                    .bind(ino)
+                    .execute(&mut *tx)
+                    .await?;
+                summary.removed += 1;
+                summary.changed_entries.push(ChangedEntry {
+                    inode: ino,
+                    parent_inode: INODE_SHARED_DRIVES,
+                    posix_name,
+                    removed: true,
+                });
+            }
             continue;
         }
 
-        let posix_name = resolved_names
+        let desired_name = resolved_names
             .get(&drive.id)
             .cloned()
             .unwrap_or_else(|| sanitize_posix_name(&drive.name, FOLDER_MIME_TYPE));
+        let existing_ino: i64 =
+            sqlx::query_scalar("SELECT inode FROM drive_items WHERE file_id = ?1")
+                .bind(&drive.id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .unwrap_or(-1);
+        let posix_name = pick_unique_posix_name(
+            &mut tx,
+            INODE_SHARED_DRIVES,
+            existing_ino,
+            &desired_name,
+            &drive.id,
+            true,
+        )
+        .await?;
 
         sqlx::query(
             r#"
@@ -137,14 +172,34 @@ pub async fn ingest_files_batch(
         return Ok(summary);
     }
 
+    // Deduplicate by file_id (keeping the last entry) and skip reserved/Shared Drive roots
+    // before sibling disambiguation so skipped root events never collide with My Drive items.
+    let mut deduped: HashMap<&str, &DriveFile> = HashMap::with_capacity(files.len());
+    let mut dedup_order: Vec<&str> = Vec::with_capacity(files.len());
+    for f in files {
+        if f.id == "root"
+            || my_drive_root_id == Some(f.id.as_str())
+            || f.drive_id.as_deref() == Some(f.id.as_str())
+        {
+            continue;
+        }
+        if deduped.insert(f.id.as_str(), f).is_none() {
+            dedup_order.push(f.id.as_str());
+        }
+    }
+    let mut ordered: Vec<&DriveFile> = dedup_order
+        .into_iter()
+        .filter_map(|id| deduped.get(id).copied())
+        .collect();
+
     // Group active files by raw parent key so sibling duplicates are deterministically disambiguated.
     let mut by_parent: HashMap<String, Vec<&DriveFile>> = HashMap::new();
-    let mut all_file_ids: HashSet<&str> = HashSet::with_capacity(files.len());
-    for f in files {
+    let mut all_file_ids: HashSet<&str> = HashSet::with_capacity(ordered.len());
+    for f in &ordered {
         all_file_ids.insert(f.id.as_str());
     }
 
-    for f in files {
+    for f in &ordered {
         if f.trashed {
             continue;
         }
@@ -152,7 +207,7 @@ pub async fn ingest_files_batch(
         by_parent.entry(parent_key).or_default().push(f);
     }
 
-    let mut posix_map: HashMap<String, String> = HashMap::with_capacity(files.len());
+    let mut posix_map: HashMap<String, String> = HashMap::with_capacity(ordered.len());
     for siblings in by_parent.values() {
         let inputs = siblings
             .iter()
@@ -170,8 +225,7 @@ pub async fn ingest_files_batch(
     let mut tx = store.writer().begin().await?;
 
     // Pass 1: insert or update items with temporary unique posix_name when parent isn't resolved yet.
-    // We sort folders before files so most parents already exist in Pass 1.
-    let mut ordered: Vec<&DriveFile> = files.iter().collect();
+    // Sort folders before files so most parents already exist in Pass 1.
     ordered.sort_by_key(|f| if f.mime_type == FOLDER_MIME_TYPE { 0u8 } else { 1u8 });
 
     // Load known file_id -> inode mapping
@@ -193,9 +247,14 @@ pub async fn ingest_files_batch(
     }
     file_id_to_inode.insert("root".to_string(), INODE_MY_DRIVE);
 
-    // First insert placeholders for all items with NULL parent_inode (safe against UNIQUE(parent_inode, posix_name)
+    // First insert placeholders for all items with NULL parent_inode (safe against UNIQUE index
     // and FK ordering), then attach resolved parent_inode + final posix_name in Pass 2.
     for f in &ordered {
+        if let Some(&ino) = file_id_to_inode.get(&f.id) {
+            if ino <= 5 {
+                continue;
+            }
+        }
         if f.trashed {
             if let Some(&ino) = file_id_to_inode.get(&f.id) {
                 sqlx::query("UPDATE drive_items SET trashed = 1 WHERE inode = ?1")
@@ -232,10 +291,6 @@ pub async fn ingest_files_batch(
             .shortcut_details
             .as_ref()
             .and_then(|s| s.target_mime_type.clone());
-        let final_posix = posix_map
-            .get(&f.id)
-            .cloned()
-            .unwrap_or_else(|| sanitize_posix_name(&f.name, &f.mime_type));
 
         let temp_posix = format!(".staging-{}", f.id);
 
@@ -263,7 +318,8 @@ pub async fn ingest_files_batch(
                     head_revision_id = ?14,
                     trashed = 0,
                     can_edit = ?15,
-                    web_view_link = ?16
+                    web_view_link = ?16,
+                    resource_key = ?17
                 WHERE inode = ?1
                 "#,
             )
@@ -283,6 +339,7 @@ pub async fn ingest_files_batch(
             .bind(&f.head_revision_id)
             .bind(if can_edit { 1i64 } else { 0i64 })
             .bind(&f.web_view_link)
+            .bind(&f.resource_key)
             .execute(&mut *tx)
             .await?;
 
@@ -300,13 +357,13 @@ pub async fn ingest_files_batch(
                     remote_name, posix_name, mime_type, is_folder, is_google_doc,
                     shortcut_target_id, shortcut_target_mime,
                     remote_size, remote_md5, remote_mtime_ns, head_revision_id,
-                    trashed, can_edit, web_view_link
+                    trashed, can_edit, web_view_link, resource_key
                 ) VALUES (
                     ?1, ?2, NULL, ?3,
                     ?4, ?5, ?6, ?7, ?8,
                     ?9, ?10,
                     ?11, ?12, ?13, ?14,
-                    0, ?15, ?16
+                    0, ?15, ?16, ?17
                 )
                 "#,
             )
@@ -326,6 +383,7 @@ pub async fn ingest_files_batch(
             .bind(&f.head_revision_id)
             .bind(if can_edit { 1i64 } else { 0i64 })
             .bind(&f.web_view_link)
+            .bind(&f.resource_key)
             .execute(&mut *tx)
             .await?;
 
@@ -335,7 +393,6 @@ pub async fn ingest_files_batch(
                 .await?;
             file_id_to_inode.insert(f.id.clone(), ino);
         }
-        let _ = final_posix;
     }
 
     // Pass 2: attach resolved `parent_inode` and collision-free `posix_name`.
@@ -346,7 +403,10 @@ pub async fn ingest_files_batch(
         let Some(&ino) = file_id_to_inode.get(&f.id) else {
             continue;
         };
-        let parent_inode = resolve_parent_inode(f, &file_id_to_inode);
+        if ino <= 5 {
+            continue;
+        }
+        let parent_inode = resolve_parent_inode(f, ino, &file_id_to_inode);
         let desired_name = posix_map
             .get(&f.id)
             .cloned()
@@ -392,40 +452,86 @@ pub async fn apply_changes(
 ) -> Result<IngestSummary, StoreError> {
     let mut summary = IngestSummary::default();
 
-    let mut drives = Vec::new();
-    let mut upserts = Vec::new();
-    let mut removed_ids = Vec::new();
+    // Keep only the last change per drive_id and per file_id so remove-then-readd,
+    // edit-then-delete, and duplicate pages converge cleanly.
+    let mut final_drive_change: HashMap<String, Option<DriveSharedDrive>> = HashMap::new();
+    let mut drive_order: Vec<String> = Vec::new();
+    let mut final_file_change: HashMap<String, Option<DriveFile>> = HashMap::new();
+    let mut file_order: Vec<String> = Vec::new();
 
     for ch in changes {
-        if let Some(ref drive) = ch.drive {
-            drives.push(drive.clone());
-        }
         if ch.removed {
             if let Some(ref fid) = ch.file_id {
-                removed_ids.push(fid.clone());
+                if !final_file_change.contains_key(fid) {
+                    file_order.push(fid.clone());
+                }
+                final_file_change.insert(fid.clone(), None);
+            } else if let Some(ref did) = ch.drive_id {
+                if !final_drive_change.contains_key(did) {
+                    drive_order.push(did.clone());
+                }
+                final_drive_change.insert(did.clone(), None);
             }
             continue;
         }
-        if let Some(ref file) = ch.file {
-            if file.trashed {
-                removed_ids.push(file.id.clone());
-            } else {
-                upserts.push(file.clone());
+        if let Some(ref drive) = ch.drive {
+            if !final_drive_change.contains_key(&drive.id) {
+                drive_order.push(drive.id.clone());
             }
+            final_drive_change.insert(drive.id.clone(), Some(drive.clone()));
+        }
+        if let Some(ref file) = ch.file {
+            if !final_file_change.contains_key(&file.id) {
+                file_order.push(file.id.clone());
+            }
+            if file.trashed {
+                final_file_change.insert(file.id.clone(), None);
+            } else {
+                final_file_change.insert(file.id.clone(), Some(file.clone()));
+            }
+        }
+    }
+
+    let mut drives = Vec::new();
+    let mut removed_drive_ids = Vec::new();
+    for did in drive_order {
+        match final_drive_change.remove(&did) {
+            Some(Some(drive)) => drives.push(drive),
+            Some(None) => removed_drive_ids.push(did),
+            None => {}
+        }
+    }
+
+    let mut upserts = Vec::new();
+    let mut removed_ids = removed_drive_ids.clone();
+    for fid in file_order {
+        match final_file_change.remove(&fid) {
+            Some(Some(file)) => upserts.push(file),
+            Some(None) => removed_ids.push(fid),
+            None => {}
         }
     }
 
     if !drives.is_empty() {
         let ds = ingest_shared_drives(store, &drives).await?;
         summary.upserted += ds.upserted;
+        summary.removed += ds.removed;
         summary.changed_entries.extend(ds.changed_entries);
     }
 
     if !removed_ids.is_empty() {
+        let now = Utc::now().timestamp();
         let mut tx = store.writer().begin().await?;
+        for did in &removed_drive_ids {
+            sqlx::query("UPDATE shared_drives SET hidden = 1, updated_at = ?2 WHERE drive_id = ?1")
+                .bind(did)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
         for fid in &removed_ids {
             if let Some(row) = sqlx::query(
-                "SELECT inode, COALESCE(parent_inode, 2) AS parent_inode, posix_name FROM drive_items WHERE file_id = ?1",
+                "SELECT inode, COALESCE(parent_inode, 2) AS parent_inode, posix_name FROM drive_items WHERE file_id = ?1 AND trashed = 0",
             )
             .bind(fid)
             .fetch_optional(&mut *tx)
@@ -486,15 +592,19 @@ fn classify_parent_key(
     "__MY_DRIVE__".into()
 }
 
-fn resolve_parent_inode(file: &DriveFile, map: &HashMap<String, i64>) -> i64 {
+fn resolve_parent_inode(file: &DriveFile, self_inode: i64, map: &HashMap<String, i64>) -> i64 {
     if let Some(parent_id) = file.parents.first() {
         if let Some(&ino) = map.get(parent_id) {
-            return ino;
+            if ino != self_inode {
+                return ino;
+            }
         }
     }
     if let Some(ref did) = file.drive_id {
         if let Some(&ino) = map.get(did) {
-            return ino;
+            if ino != self_inode {
+                return ino;
+            }
         }
     }
     if file.shared_with_me_time.is_some() {
@@ -515,7 +625,7 @@ async fn pick_unique_posix_name(
     let mut attempt = 0usize;
     loop {
         let conflict: Option<i64> = sqlx::query_scalar(
-            "SELECT inode FROM drive_items WHERE parent_inode = ?1 AND posix_name = ?2 AND inode != ?3",
+            "SELECT inode FROM drive_items WHERE parent_inode = ?1 AND posix_name = ?2 AND inode != ?3 AND trashed = 0",
         )
         .bind(parent_inode)
         .bind(&candidate)
@@ -527,12 +637,7 @@ async fn pick_unique_posix_name(
             return Ok(candidate);
         }
         attempt += 1;
-        let suffix = if attempt == 1 {
-            file_id.to_string()
-        } else {
-            format!("{file_id}-{attempt}")
-        };
-        candidate = append_disambiguator(desired, &suffix, is_folder);
+        candidate = append_disambiguator(desired, file_id, is_folder, Some(attempt));
     }
 }
 
@@ -676,5 +781,171 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+
+        // Replacing a deleted file with the same name must keep the clean filename
+        let replacement = vec![DriveChange {
+            file_id: Some("sd-file-new".into()),
+            removed: false,
+            file: Some(DriveFile {
+                id: "sd-file-new".into(),
+                name: "RFC-01.pdf".into(),
+                mime_type: "application/pdf".into(),
+                parents: vec!["sd-eng".into()],
+                drive_id: Some("sd-eng".into()),
+                size: Some("8192".into()),
+                md5_checksum: None,
+                created_time: Some("2026-03-02T00:00:00Z".into()),
+                modified_time: Some("2026-03-02T00:00:00Z".into()),
+                head_revision_id: Some("rev-pdf-2".into()),
+                trashed: false,
+                capabilities: Some(DriveCapabilities { can_edit: true }),
+                web_view_link: None,
+                shared_with_me_time: None,
+                resource_key: None,
+                shortcut_details: None,
+            }),
+            drive_id: Some("sd-eng".into()),
+            drive: None,
+        }];
+        apply_changes(&store, "alex@example.com", &replacement, None)
+            .await
+            .unwrap();
+        assert!(store
+            .lookup_child(sd_dir.inode, "RFC-01.pdf")
+            .await
+            .unwrap()
+            .is_some());
+
+        // Search must report real section/path and hide items under trashed folders
+        let hits = store.search_fts("RFC", "all", 10).await.unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].root_section, "Shared drives");
+        assert_eq!(hits[0].relative_path, "Shared drives/Engineering Core/RFC-01.pdf");
+
+        // Shared Drive root metadata update must never self-loop or hide the Shared Drive
+        let sd_root_change = vec![DriveChange {
+            file_id: Some("sd-eng".into()),
+            removed: false,
+            file: Some(DriveFile {
+                id: "sd-eng".into(),
+                name: "Engineering Core".into(),
+                mime_type: FOLDER_MIME_TYPE.into(),
+                parents: vec![],
+                drive_id: Some("sd-eng".into()),
+                size: None,
+                md5_checksum: None,
+                created_time: None,
+                modified_time: None,
+                head_revision_id: None,
+                trashed: false,
+                capabilities: None,
+                web_view_link: None,
+                shared_with_me_time: None,
+                resource_key: None,
+                shortcut_details: None,
+            }),
+            drive_id: Some("sd-eng".into()),
+            drive: None,
+        }];
+        apply_changes(&store, "alex@example.com", &sd_root_change, None)
+            .await
+            .unwrap();
+        let sd_after = store
+            .lookup_child(INODE_SHARED_DRIVES, "Engineering Core")
+            .await
+            .unwrap()
+            .expect("Shared Drive still under Shared drives/");
+        assert_eq!(sd_after.parent_inode, Some(INODE_SHARED_DRIVES));
+
+        // Edit-then-delete in one changes batch must end deleted; trashing folder hides children in search
+        let folder_trash = vec![
+            DriveChange {
+                file_id: Some("folder-1".into()),
+                removed: false,
+                file: Some(DriveFile {
+                    id: "folder-1".into(),
+                    name: "Specs".into(),
+                    mime_type: FOLDER_MIME_TYPE.into(),
+                    parents: vec!["root".into()],
+                    drive_id: None,
+                    size: None,
+                    md5_checksum: None,
+                    created_time: None,
+                    modified_time: None,
+                    head_revision_id: Some("rev-2".into()),
+                    trashed: false,
+                    capabilities: None,
+                    web_view_link: None,
+                    shared_with_me_time: None,
+                    resource_key: None,
+                    shortcut_details: None,
+                }),
+                drive_id: None,
+                drive: None,
+            },
+            DriveChange {
+                file_id: Some("folder-1".into()),
+                removed: true,
+                file: None,
+                drive_id: None,
+                drive: None,
+            },
+        ];
+        apply_changes(&store, "alex@example.com", &folder_trash, None)
+            .await
+            .unwrap();
+        assert!(store.lookup_child(INODE_MY_DRIVE, "Specs").await.unwrap().is_none());
+        assert!(store.search_fts("Budget", "all", 10).await.unwrap().is_empty());
+
+        // Removing a Shared Drive must also hide it in shared_drives so polling stops
+        let remove_sd = vec![DriveChange {
+            file_id: None,
+            removed: true,
+            file: None,
+            drive_id: Some("sd-eng".into()),
+            drive: None,
+        }];
+        apply_changes(&store, "alex@example.com", &remove_sd, None)
+            .await
+            .unwrap();
+        assert!(store.list_active_shared_drives().await.unwrap().is_empty());
+
+        // Remove-then-readd of a Shared Drive in one batch must end active, and a second
+        // Shared Drive with the same name added later must disambiguate cleanly.
+        let readd_and_dup = vec![
+            DriveChange {
+                file_id: None,
+                removed: true,
+                file: None,
+                drive_id: Some("sd-eng".into()),
+                drive: None,
+            },
+            DriveChange {
+                file_id: None,
+                removed: false,
+                file: None,
+                drive_id: Some("sd-eng".into()),
+                drive: Some(DriveSharedDrive {
+                    id: "sd-eng".into(),
+                    name: "Engineering Core".into(),
+                    hidden: false,
+                }),
+            },
+        ];
+        apply_changes(&store, "alex@example.com", &readd_and_dup, None)
+            .await
+            .unwrap();
+        assert_eq!(store.list_active_shared_drives().await.unwrap().len(), 1);
+
+        let second_same_name = vec![DriveSharedDrive {
+            id: "sd-eng2".into(),
+            name: "Engineering Core".into(),
+            hidden: false,
+        }];
+        ingest_shared_drives(&store, &second_same_name)
+            .await
+            .unwrap();
+        let sd_children = store.list_children(INODE_SHARED_DRIVES).await.unwrap();
+        assert_eq!(sd_children.len(), 2);
     }
 }

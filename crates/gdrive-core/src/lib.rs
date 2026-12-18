@@ -6,6 +6,3 @@ pub mod paths;
 pub mod poller;
 pub mod posix;
 pub mod secrets;
-
-#[cfg(test)]
-pub mod mock_drive;

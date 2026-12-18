@@ -88,6 +88,9 @@
 
 ## Latest Verification Log
 
+- **2026-12-17 (Phase 1 Hardening — clean-subagent `ponytail-review`):**
+  - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 23/23 tests across `gdrive-ipc` 3, `gdrive-core` 11, `gdrive-fuse` 6, `gdrive-daemon` 1, `gdrive-cli` 2 — covering 6-char ID collision disambiguation, `OAuthTokenProvider` caching/refresh & stray loopback requests, `my_drive_root_id` bootstrap, Shared Drive dedup/removal/name collisions, active-only `UNIQUE` index, paginated FTS5 search path resolution, spawned single-flight chunk retry/cleanup, FUSE shortcuts & `resource_key` stubs, path-traversal guards, `global_paused`, and non-activating `unmount-all`)
+  - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 isolated offscreen `Qt6::Test`)
 - **2026-12-17 (Phase 1):**
   - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 19/19 tests across `gdrive-ipc` 3, `gdrive-core` 10, `gdrive-fuse` 4, `gdrive-cli` 2 — covering PKCE loopback auth + refresh, `oo7`/memory secret redaction, Drive API v3 retry & paginated `changes.list`, POSIX disambiguation & stub synthesis, two-pass bootstrap & delta ingestion, 5-reader single-flight sparse cache coalescing + 2-chunk sequential read-ahead, `/proc/self/mountinfo` stale mount detection, and `rfuse3` `lookup`/`getattr`/`read`/`readdirplus`/`EROFS`)
   - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 offscreen `Qt6::Test`)

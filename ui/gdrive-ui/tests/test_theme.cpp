@@ -15,7 +15,18 @@ private slots:
 };
 
 void ThemeManagerTest::defaultsToTokyoNight() {
+    QTemporaryDir isolatedHome;
+    QVERIFY(isolatedHome.isValid());
+    const QByteArray prevHome = qgetenv("HOME");
+    qputenv("HOME", isolatedHome.path().toUtf8());
+
     ThemeManager manager;
+    if (prevHome.isNull()) {
+        qunsetenv("HOME");
+    } else {
+        qputenv("HOME", prevHome);
+    }
+
     QCOMPARE(manager.themeName(), QStringLiteral("tokyo-night"));
     QCOMPARE(manager.background(), QColor(QStringLiteral("#1a1b26")));
     QCOMPARE(manager.accent(), QColor(QStringLiteral("#7aa2f7")));

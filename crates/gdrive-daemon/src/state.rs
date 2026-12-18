@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gdrive_core::api::{DriveClient, OAuthTokenProvider, RetryPolicy};
-use gdrive_core::auth::{LoopbackOAuthListener, OAuthClient, OAuthConfig, PkceSession};
+use gdrive_core::auth::{
+    LoopbackOAuthListener, OAuthClient, OAuthConfig, OAuthProfileMode, PkceSession,
+};
 use gdrive_core::db::AccountStore;
 use gdrive_core::paths;
 use gdrive_core::poller::{ChangePoller, KV_QUOTA_TOTAL_BYTES, KV_QUOTA_USED_BYTES};
@@ -73,16 +75,17 @@ impl AccountRuntime {
         }
     }
 
-    pub async fn shutdown(&self, lazy: bool) {
+    pub async fn shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
         if let Some(handle) = self.mount_handle.lock().await.take() {
             if let Err(err) = handle.unmount().await {
                 warn!(
                     email = %self.email,
                     error = %err,
-                    "graceful rfuse3 unmount failed; falling back to fusermount3"
+                    "graceful rfuse3 unmount failed; falling back to lazy fusermount3"
                 );
-                let _ = unmount_path(&self.mount_path, lazy);
+                // Always fall back to lazy unmount on EBUSY so we don't strand ENOTCONN mounts
+                let _ = unmount_path(&self.mount_path, true);
             }
         }
         if let Err(err) = self.store.checkpoint_passive().await {
@@ -97,13 +100,15 @@ pub struct DaemonState {
     oauth_config: RwLock<OAuthConfig>,
     secrets: Arc<dyn SecretStore>,
     accounts: RwLock<HashMap<String, Arc<AccountRuntime>>>,
-    global_paused: AtomicBool,
+    global_paused: Arc<AtomicBool>,
 }
 
 impl DaemonState {
     pub fn new(secrets: Arc<dyn SecretStore>, oauth_config: OAuthConfig) -> Result<Self> {
         let http = reqwest::Client::builder()
             .user_agent("gdrive-omarchy/0.1.0")
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(60))
             .build()
             .context("build reqwest client")?;
         let oauth_client = Arc::new(OAuthClient::new(http.clone()));
@@ -113,7 +118,7 @@ impl DaemonState {
             oauth_config: RwLock::new(oauth_config),
             secrets,
             accounts: RwLock::new(HashMap::new()),
-            global_paused: AtomicBool::new(false),
+            global_paused: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -134,6 +139,10 @@ impl DaemonState {
     }
 
     pub async fn activate_account(&self, tokens: StoredTokens) -> Result<Arc<AccountRuntime>> {
+        if let Some(old) = self.accounts.write().await.remove(&tokens.account_id) {
+            old.shutdown().await;
+        }
+
         let data_dir = paths::account_data_dir(&tokens.account_id);
         let cache_dir = paths::account_cache_dir(&tokens.account_id);
         let db_path = data_dir.join("metadata.db");
@@ -171,7 +180,8 @@ impl DaemonState {
         };
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let poller = ChangePoller::new(client, store.clone(), &tokens.email, None);
+        let poller = ChangePoller::new(client, store.clone(), &tokens.email, None)
+            .with_pause_flag(self.global_paused.clone());
         let poller_wake = poller.wake_handle();
         tokio::spawn(async move {
             poller.run_loop(shutdown_rx).await;
@@ -227,6 +237,14 @@ impl DaemonState {
             .await?;
 
         self.secrets.store_tokens(&tokens).await?;
+        if let Some(id) = custom_client_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let mut guard = self.oauth_config.write().await;
+            guard.mode = OAuthProfileMode::Byoc;
+            guard.byoc_client_id = id.to_string();
+            if let Err(err) = guard.save_to(&OAuthConfig::default_path()) {
+                warn!(error = %err, "failed to persist custom OAuth client_id");
+            }
+        }
         let email = tokens.email.clone();
         self.activate_account(tokens).await?;
         Ok(email)
@@ -306,21 +324,49 @@ impl DaemonState {
     }
 
     pub async fn remove_account(&self, account_id: &str, delete_local_cache: bool) -> Result<()> {
-        if let Some(rt) = self.accounts.write().await.remove(account_id) {
-            rt.shutdown(true).await;
+        let trimmed = account_id.trim();
+        anyhow::ensure!(
+            !trimmed.is_empty() && trimmed != "." && trimmed != "..",
+            "invalid account_id"
+        );
+        let removed_rt = self.accounts.write().await.remove(trimmed);
+        let had_runtime = removed_rt.is_some();
+        if let Some(rt) = removed_rt {
+            rt.shutdown().await;
         }
-        self.secrets.delete_tokens(account_id).await?;
-        if delete_local_cache {
-            let _ = std::fs::remove_dir_all(paths::account_cache_dir(account_id));
+        let had_secret = self.secrets.load_tokens(trimmed).await?.is_some();
+        self.secrets.delete_tokens(trimmed).await?;
+        if delete_local_cache && (had_runtime || had_secret) {
+            let _ = std::fs::remove_dir_all(paths::account_cache_dir(trimmed));
         }
         Ok(())
     }
 
-    pub async fn unmount_all(&self, lazy: bool) {
+    pub async fn unmount_all(&self, _lazy: bool) {
         let runtimes: Vec<Arc<AccountRuntime>> =
             self.accounts.read().await.values().cloned().collect();
         for rt in runtimes {
-            rt.shutdown(lazy).await;
+            rt.shutdown().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gdrive_core::secrets::MemorySecretStore;
+
+    #[tokio::test]
+    async fn remove_account_rejects_traversal_and_tracks_pause_state() {
+        let secrets = Arc::new(MemorySecretStore::new());
+        let state = DaemonState::new(secrets, OAuthConfig::default()).unwrap();
+
+        for bad in ["", " ", ".", ".."] {
+            assert!(state.remove_account(bad, true).await.is_err());
+        }
+
+        assert!(!state.is_global_paused());
+        state.set_global_paused(true);
+        assert!(state.is_global_paused());
     }
 }

@@ -102,14 +102,23 @@ pub fn sanitize_posix_name(raw_name: &str, mime_type: &str) -> String {
 }
 
 /// Inserts a short deterministic disambiguator suffix before the file extension:
-/// `Budget.xlsx` + `a8f3c1...` -> `Budget (a8f3c1).xlsx`.
-pub fn append_disambiguator(posix_name: &str, file_id: &str, is_folder: bool) -> String {
+/// `Budget.xlsx` + `a8f3c1...` -> `Budget (a8f3c1).xlsx` (or `Budget (a8f3c1-2).xlsx` when `attempt > 1`).
+pub fn append_disambiguator(
+    posix_name: &str,
+    file_id: &str,
+    is_folder: bool,
+    attempt: Option<usize>,
+) -> String {
     let short_id: String = file_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .take(6)
         .collect();
-    let tag = if short_id.is_empty() { "dup" } else { &short_id };
+    let base_tag = if short_id.is_empty() { "dup" } else { &short_id };
+    let tag = match attempt {
+        Some(n) if n > 1 => format!("{base_tag}-{n}"),
+        _ => base_tag.to_string(),
+    };
 
     if !is_folder {
         if let Some(dot) = posix_name.rfind('.') {
@@ -148,13 +157,13 @@ pub fn resolve_sibling_names(mut items: Vec<SiblingNameInput>) -> HashMap<String
         let mut candidate = if !claimed.contains_key(&base) {
             base.clone()
         } else {
-            append_disambiguator(&base, &item.file_id, item.is_folder)
+            append_disambiguator(&base, &item.file_id, item.is_folder, None)
         };
 
         // Guard against extreme edge cases where two IDs share the same 6-char prefix
         let mut counter = 2usize;
         while claimed.contains_key(&candidate) {
-            candidate = append_disambiguator(&base, &format!("{}-{counter}", item.file_id), item.is_folder);
+            candidate = append_disambiguator(&base, &item.file_id, item.is_folder, Some(counter));
             counter += 1;
         }
 
@@ -204,6 +213,37 @@ mod tests {
 
         assert_eq!(names["a8f3c10000"], "Budget.xlsx");
         assert_eq!(names["b9c8d7e6f5"], "Budget (b9c8d7).xlsx");
+    }
+
+    #[test]
+    fn disambiguates_long_ids_sharing_six_char_prefix_without_looping() {
+        let names = resolve_sibling_names(vec![
+            SiblingNameInput {
+                file_id: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms".into(),
+                created_time: "2026-01-01T00:00:00Z".into(),
+                remote_name: "Budget.xlsx".into(),
+                mime_type: "application/octet-stream".into(),
+                is_folder: false,
+            },
+            SiblingNameInput {
+                file_id: "1BxiMVs999999999999999999999999999999999999".into(),
+                created_time: "2026-02-01T00:00:00Z".into(),
+                remote_name: "Budget.xlsx".into(),
+                mime_type: "application/octet-stream".into(),
+                is_folder: false,
+            },
+            SiblingNameInput {
+                file_id: "1BxiMVaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                created_time: "2026-03-01T00:00:00Z".into(),
+                remote_name: "Budget.xlsx".into(),
+                mime_type: "application/octet-stream".into(),
+                is_folder: false,
+            },
+        ]);
+
+        assert_eq!(names["1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"], "Budget.xlsx");
+        assert_eq!(names["1BxiMVs999999999999999999999999999999999999"], "Budget (1BxiMV).xlsx");
+        assert_eq!(names["1BxiMVaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "Budget (1BxiMV-2).xlsx");
     }
 
     #[test]

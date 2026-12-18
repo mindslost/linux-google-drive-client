@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::str::FromStr;
 
 use chrono::Utc;
 use gdrive_ipc::types::SearchResultDto;
@@ -15,6 +14,12 @@ pub const INODE_COMPUTERS: i64 = 5;
 
 pub const FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 pub const SHORTCUT_MIME_TYPE: &str = "application/vnd.google-apps.shortcut";
+
+const ITEM_SELECT: &str = "SELECT inode, file_id, drive_id, parent_inode, remote_name, posix_name, mime_type, \
+    is_folder, is_google_doc, shortcut_target_id, shortcut_target_mime, \
+    remote_size, remote_mtime_ns, head_revision_id, trashed, can_edit, \
+    web_view_link, resource_key, sync_state, pin_mode, is_pinned_offline \
+    FROM drive_items";
 
 /// Strongly-typed metadata record read from `drive_items` for FUSE3 and sync queries.
 #[derive(Debug, Clone)]
@@ -36,6 +41,7 @@ pub struct DriveItemRecord {
     pub trashed: bool,
     pub can_edit: bool,
     pub web_view_link: Option<String>,
+    pub resource_key: Option<String>,
     pub sync_state: String,
     pub pin_mode: String,
     pub is_pinned_offline: bool,
@@ -66,8 +72,8 @@ impl AccountStore {
             std::fs::create_dir_all(parent)?;
         }
 
-        let uri = format!("sqlite://{}", db_path.display());
-        let base_opts = SqliteConnectOptions::from_str(&uri)?
+        let base_opts = SqliteConnectOptions::new()
+            .filename(db_path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
@@ -167,36 +173,20 @@ impl AccountStore {
     }
 
     pub async fn get_item_by_inode(&self, inode: i64) -> Result<Option<DriveItemRecord>, StoreError> {
-        let row = sqlx::query(
-            r#"
-            SELECT inode, file_id, drive_id, parent_inode, remote_name, posix_name, mime_type,
-                   is_folder, is_google_doc, shortcut_target_id, shortcut_target_mime,
-                   remote_size, remote_mtime_ns, head_revision_id, trashed, can_edit,
-                   web_view_link, sync_state, pin_mode, is_pinned_offline
-            FROM drive_items
-            WHERE inode = ?1 AND trashed = 0
-            "#,
-        )
-        .bind(inode)
-        .fetch_optional(&self.readers)
-        .await?;
+        let sql = format!("{ITEM_SELECT} WHERE inode = ?1 AND trashed = 0");
+        let row = sqlx::query(&sql)
+            .bind(inode)
+            .fetch_optional(&self.readers)
+            .await?;
         row.map(row_to_item).transpose()
     }
 
     pub async fn get_item_by_file_id(&self, file_id: &str) -> Result<Option<DriveItemRecord>, StoreError> {
-        let row = sqlx::query(
-            r#"
-            SELECT inode, file_id, drive_id, parent_inode, remote_name, posix_name, mime_type,
-                   is_folder, is_google_doc, shortcut_target_id, shortcut_target_mime,
-                   remote_size, remote_mtime_ns, head_revision_id, trashed, can_edit,
-                   web_view_link, sync_state, pin_mode, is_pinned_offline
-            FROM drive_items
-            WHERE file_id = ?1 AND trashed = 0
-            "#,
-        )
-        .bind(file_id)
-        .fetch_optional(&self.readers)
-        .await?;
+        let sql = format!("{ITEM_SELECT} WHERE file_id = ?1 AND trashed = 0");
+        let row = sqlx::query(&sql)
+            .bind(file_id)
+            .fetch_optional(&self.readers)
+            .await?;
         row.map(row_to_item).transpose()
     }
 
@@ -205,38 +195,21 @@ impl AccountStore {
         parent_inode: i64,
         posix_name: &str,
     ) -> Result<Option<DriveItemRecord>, StoreError> {
-        let row = sqlx::query(
-            r#"
-            SELECT inode, file_id, drive_id, parent_inode, remote_name, posix_name, mime_type,
-                   is_folder, is_google_doc, shortcut_target_id, shortcut_target_mime,
-                   remote_size, remote_mtime_ns, head_revision_id, trashed, can_edit,
-                   web_view_link, sync_state, pin_mode, is_pinned_offline
-            FROM drive_items
-            WHERE parent_inode = ?1 AND posix_name = ?2 AND trashed = 0
-            "#,
-        )
-        .bind(parent_inode)
-        .bind(posix_name)
-        .fetch_optional(&self.readers)
-        .await?;
+        let sql = format!("{ITEM_SELECT} WHERE parent_inode = ?1 AND posix_name = ?2 AND trashed = 0");
+        let row = sqlx::query(&sql)
+            .bind(parent_inode)
+            .bind(posix_name)
+            .fetch_optional(&self.readers)
+            .await?;
         row.map(row_to_item).transpose()
     }
 
     pub async fn list_children(&self, parent_inode: i64) -> Result<Vec<DriveItemRecord>, StoreError> {
-        let rows = sqlx::query(
-            r#"
-            SELECT inode, file_id, drive_id, parent_inode, remote_name, posix_name, mime_type,
-                   is_folder, is_google_doc, shortcut_target_id, shortcut_target_mime,
-                   remote_size, remote_mtime_ns, head_revision_id, trashed, can_edit,
-                   web_view_link, sync_state, pin_mode, is_pinned_offline
-            FROM drive_items
-            WHERE parent_inode = ?1 AND trashed = 0
-            ORDER BY posix_name ASC
-            "#,
-        )
-        .bind(parent_inode)
-        .fetch_all(&self.readers)
-        .await?;
+        let sql = format!("{ITEM_SELECT} WHERE parent_inode = ?1 AND trashed = 0 ORDER BY posix_name ASC");
+        let rows = sqlx::query(&sql)
+            .bind(parent_inode)
+            .fetch_all(&self.readers)
+            .await?;
         rows.into_iter().map(row_to_item).collect()
     }
 
@@ -255,6 +228,9 @@ impl AccountStore {
             };
             cur = parent;
             depth += 1;
+        }
+        if cur != INODE_MOUNT_ROOT {
+            return Ok(None);
         }
         parts.reverse();
         Ok(Some(parts.join("/")))
@@ -394,7 +370,8 @@ impl AccountStore {
         limit: u32,
     ) -> Result<Vec<SearchResultDto>, StoreError> {
         let trimmed = query.trim();
-        let limit = limit.clamp(1, 200) as i64;
+        let target_limit = limit.clamp(1, 200) as usize;
+        let page_size = (target_limit * 2).clamp(32, 200) as i64;
 
         let filter_clause = match filter {
             "docs" => "AND d.is_google_doc = 1",
@@ -404,8 +381,9 @@ impl AccountStore {
             _ => "",
         };
 
-        let rows = if trimmed.is_empty() {
-            let sql = format!(
+        let fts_query = (!trimmed.is_empty()).then(|| build_fts_prefix_query(trimmed));
+        let sql = if fts_query.is_none() {
+            format!(
                 r#"
                 SELECT
                     d.inode,
@@ -421,16 +399,11 @@ impl AccountStore {
                 FROM drive_items d
                 WHERE d.inode > 5 AND d.trashed = 0 {filter_clause}
                 ORDER BY d.remote_mtime_ns DESC, d.posix_name ASC
-                LIMIT ?1
+                LIMIT ?1 OFFSET ?2
                 "#
-            );
-            sqlx::query(&sql)
-                .bind(limit)
-                .fetch_all(&self.readers)
-                .await?
+            )
         } else {
-            let fts_query = build_fts_prefix_query(trimmed);
-            let sql = format!(
+            format!(
                 r#"
                 SELECT
                     d.inode,
@@ -447,34 +420,65 @@ impl AccountStore {
                 JOIN drive_items d ON d.inode = f.rowid
                 WHERE drive_items_fts MATCH ?1 AND d.inode > 5 AND d.trashed = 0 {filter_clause}
                 ORDER BY bm25(drive_items_fts), d.posix_name ASC
-                LIMIT ?2
+                LIMIT ?2 OFFSET ?3
                 "#
-            );
-            sqlx::query(&sql)
-                .bind(fts_query)
-                .bind(limit)
-                .fetch_all(&self.readers)
-                .await?
+            )
         };
 
-        let mut results = Vec::with_capacity(rows.len());
-        for row in rows {
-            let posix_name: String = row.try_get("posix_name")?;
-            results.push(SearchResultDto {
-                account_id: self.account_id.clone(),
-                inode: row.try_get("inode")?,
-                file_id: row.try_get("file_id")?,
-                root_section: "My Drive".into(),
-                relative_path: posix_name.clone(),
-                posix_name,
-                mime_type: row.try_get("mime_type")?,
-                is_folder: row.try_get::<i64, _>("is_folder")? != 0,
-                is_google_doc: row.try_get::<i64, _>("is_google_doc")? != 0,
-                size_bytes: row.try_get::<i64, _>("remote_size")?.max(0) as u64,
-                sync_state: row.try_get("sync_state")?,
-                pin_mode: row.try_get("pin_mode")?,
-                web_view_link: row.try_get("web_view_link")?,
-            });
+        let mut results = Vec::with_capacity(target_limit);
+        let mut offset: i64 = 0;
+
+        while results.len() < target_limit {
+            let rows = if let Some(ref fq) = fts_query {
+                sqlx::query(&sql)
+                    .bind(fq)
+                    .bind(page_size)
+                    .bind(offset)
+                    .fetch_all(&self.readers)
+                    .await?
+            } else {
+                sqlx::query(&sql)
+                    .bind(page_size)
+                    .bind(offset)
+                    .fetch_all(&self.readers)
+                    .await?
+            };
+
+            let fetched = rows.len();
+            for row in rows {
+                let inode: i64 = row.try_get("inode")?;
+                let Some(relative_path) = self.resolve_relative_path(inode).await? else {
+                    continue;
+                };
+                let root_section = relative_path
+                    .split('/')
+                    .next()
+                    .unwrap_or("My Drive")
+                    .to_string();
+                results.push(SearchResultDto {
+                    account_id: self.account_id.clone(),
+                    inode,
+                    file_id: row.try_get("file_id")?,
+                    root_section,
+                    relative_path,
+                    posix_name: row.try_get("posix_name")?,
+                    mime_type: row.try_get("mime_type")?,
+                    is_folder: row.try_get::<i64, _>("is_folder")? != 0,
+                    is_google_doc: row.try_get::<i64, _>("is_google_doc")? != 0,
+                    size_bytes: row.try_get::<i64, _>("remote_size")?.max(0) as u64,
+                    sync_state: row.try_get("sync_state")?,
+                    pin_mode: row.try_get("pin_mode")?,
+                    web_view_link: row.try_get("web_view_link")?,
+                });
+                if results.len() == target_limit {
+                    break;
+                }
+            }
+
+            if (fetched as i64) < page_size {
+                break;
+            }
+            offset += page_size;
         }
         Ok(results)
     }
@@ -499,6 +503,7 @@ fn row_to_item(row: sqlx::sqlite::SqliteRow) -> Result<DriveItemRecord, StoreErr
         trashed: row.try_get::<i64, _>("trashed")? != 0,
         can_edit: row.try_get::<i64, _>("can_edit")? != 0,
         web_view_link: row.try_get("web_view_link")?,
+        resource_key: row.try_get("resource_key")?,
         sync_state: row.try_get("sync_state")?,
         pin_mode: row.try_get("pin_mode")?,
         is_pinned_offline: row.try_get::<i64, _>("is_pinned_offline")? != 0,
@@ -583,6 +588,21 @@ mod tests {
         let media_only = store.search_fts("Folio", "media", 20).await.expect("media filter");
         assert_eq!(media_only.len(), 1);
         assert_eq!(media_only[0].file_id, "vid-1");
+
+        // Detached row (parent_inode = NULL) must resolve to None and never appear in search
+        sqlx::query(
+            r#"
+            INSERT INTO drive_items
+                (file_id, parent_inode, remote_name, posix_name, mime_type)
+            VALUES ('orphan-1', NULL, 'Orphan.txt', 'Orphan.txt', 'text/plain')
+            "#,
+        )
+        .execute(store.writer())
+        .await
+        .expect("insert orphan");
+        let orphan = store.get_item_by_file_id("orphan-1").await.unwrap().unwrap();
+        assert_eq!(store.resolve_relative_path(orphan.inode).await.unwrap(), None);
+        assert!(store.search_fts("Orphan", "all", 10).await.unwrap().is_empty());
 
         store.checkpoint_passive().await.expect("wal checkpoint");
     }

@@ -37,6 +37,19 @@ pub enum CacheError {
 
 type SharedFetch = Shared<Pin<Box<dyn Future<Output = Result<(), String>> + Send>>>;
 
+struct InflightGuard {
+    map: Arc<Mutex<HashMap<(i64, u64), SharedFetch>>>,
+    key: (i64, u64),
+}
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.map.lock() {
+            guard.remove(&self.key);
+        }
+    }
+}
+
 /// Sparse block disk cache storing fetched 4 MiB extents as sparse files under
 /// `$XDG_CACHE_HOME/gdrive-omarchy/<account_id>/blobs/<inode>.bin`.
 ///
@@ -164,7 +177,8 @@ impl SparseBlockCache {
                 let rev = item.head_revision_id.clone();
                 let inode = item.inode;
 
-                let fut: SharedFetch = async move {
+                let handle = tokio::spawn(async move {
+                    let _guard = InflightGuard { map: inflight, key };
                     let start = chunk_idx * chunk_size;
                     let end = ((chunk_idx + 1) * chunk_size)
                         .min(remote_size)
@@ -178,7 +192,7 @@ impl SparseBlockCache {
                     let written_len = bytes.len();
 
                     let path_clone = blob_path.clone();
-                    let write_res = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+                    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
                         let file = OpenOptions::new()
                             .create(true)
                             .read(true)
@@ -188,20 +202,20 @@ impl SparseBlockCache {
                         Ok(())
                     })
                     .await
+                    .map_err(|e| e.to_string())?
                     .map_err(|e| e.to_string())?;
 
-                    if let Err(e) = write_res {
-                        inflight.lock().expect("inflight lock").remove(&key);
-                        return Err(e.to_string());
-                    }
-
-                    let record_res = store
+                    store
                         .record_cached_extent(inode, chunk_idx, written_len, rev.as_deref())
                         .await
-                        .map_err(|e| e.to_string());
+                        .map_err(|e| e.to_string())
+                });
 
-                    inflight.lock().expect("inflight lock").remove(&key);
-                    record_res
+                let fut: SharedFetch = async move {
+                    match handle.await {
+                        Ok(res) => res,
+                        Err(e) => Err(e.to_string()),
+                    }
                 }
                 .boxed()
                 .shared();
@@ -332,5 +346,59 @@ mod tests {
         // Reading chunk 3 now hits local sparse disk cache with zero additional HTTP calls
         let c3 = cache.read_range(&item, 48, 16).await.unwrap();
         assert_eq!(c3.as_ref(), &payload[48..64]);
+    }
+
+    #[tokio::test]
+    async fn failed_chunk_download_clears_inflight_and_allows_retry() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/flaky"))
+            .and(query_param("alt", "media"))
+            .and(header("range", "bytes=0-15"))
+            .respond_with(ResponseTemplate::new(404))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/flaky"))
+            .and(query_param("alt", "media"))
+            .and(header("range", "bytes=0-15"))
+            .respond_with(ResponseTemplate::new(206).set_body_bytes(b"0123456789abcdef".to_vec()))
+            .mount(&server)
+            .await;
+
+        let dir = tempdir().unwrap();
+        let store = AccountStore::open("acc-1", &dir.path().join("acc.db"))
+            .await
+            .unwrap();
+        sqlx::query(
+            r#"
+            INSERT INTO drive_items
+                (file_id, parent_inode, remote_name, posix_name, mime_type, remote_size, head_revision_id)
+            VALUES ('flaky', ?1, 'flaky.bin', 'flaky.bin', 'application/octet-stream', 16, 'rev-1')
+            "#,
+        )
+        .bind(INODE_MY_DRIVE)
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+        let item = store
+            .lookup_child(INODE_MY_DRIVE, "flaky.bin")
+            .await
+            .unwrap()
+            .unwrap();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = DriveClient::with_base_url(
+            http,
+            server.uri(),
+            Arc::new(StaticTokenProvider("tok".into())),
+            RetryPolicy::fast_for_tests(),
+        );
+        let cache = SparseBlockCache::with_chunk_size(dir.path(), 16, store, client).unwrap();
+
+        assert!(cache.read_range(&item, 0, 16).await.is_err());
+        let recovered = cache.read_range(&item, 0, 16).await.expect("retry succeeds");
+        assert_eq!(recovered.as_ref(), b"0123456789abcdef");
     }
 }

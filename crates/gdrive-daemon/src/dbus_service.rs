@@ -50,6 +50,9 @@ impl DaemonService {
 
     async fn set_global_paused(&self, paused: bool) -> zbus::fdo::Result<()> {
         self.state.set_global_paused(paused);
+        if !paused {
+            self.state.wake_all_pollers().await;
+        }
         Ok(())
     }
 

@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use url::Url;
 
 use crate::paths;
-use crate::secrets::{SecretError, SecretStore, StoredTokens};
+use crate::secrets::{SecretError, StoredTokens};
 
 pub const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -99,11 +99,22 @@ impl OAuthConfig {
             std::fs::create_dir_all(parent)?;
         }
         let raw = toml::to_string_pretty(self).map_err(|e| AuthError::Toml(e.to_string()))?;
-        std::fs::write(path, raw)?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+            use std::io::Write;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(path)?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            file.write_all(raw.as_bytes())?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(path, raw)?;
         }
         Ok(())
     }
@@ -183,84 +194,97 @@ impl LoopbackOAuthListener {
         &self.redirect_uri
     }
 
-    /// Waits for a single OAuth redirect callback and returns the authorization `code`.
+    /// Waits for a valid `/oauth/callback` request, ignoring speculative browser preconnects
+    /// and unrelated paths like `/favicon.ico` until `timeout` expires.
     pub async fn wait_for_code(
         self,
         expected_state: &str,
         timeout: Duration,
     ) -> Result<String, AuthError> {
-        let accept_res = tokio::time::timeout(timeout, self.listener.accept())
-            .await
-            .map_err(|_| AuthError::CallbackTimeout(timeout.as_secs()))?;
-        let (mut stream, _) = accept_res?;
+        let deadline = tokio::time::Instant::now() + timeout;
 
-        let mut buf = vec![0u8; 8192];
-        let n = stream.read(&mut buf).await?;
-        if n == 0 {
-            return Err(AuthError::MalformedCallback);
-        }
-
-        let request_text = String::from_utf8_lossy(&buf[..n]);
-        let request_line = request_text
-            .lines()
-            .next()
-            .ok_or(AuthError::MalformedCallback)?;
-        let target = request_line
-            .split_whitespace()
-            .nth(1)
-            .ok_or(AuthError::MalformedCallback)?;
-
-        let parsed = Url::parse(&format!("http://127.0.0.1{target}"))
-            .map_err(|_| AuthError::MalformedCallback)?;
-
-        if parsed.path() != "/oauth/callback" {
-            let _ = write_http_response(&mut stream, 404, "Not Found", "Invalid OAuth callback path.").await;
-            return Err(AuthError::MalformedCallback);
-        }
-
-        let mut code = None;
-        let mut state = None;
-        let mut error = None;
-        for (k, v) in parsed.query_pairs() {
-            match k.as_ref() {
-                "code" => code = Some(v.into_owned()),
-                "state" => state = Some(v.into_owned()),
-                "error" => error = Some(v.into_owned()),
-                _ => {}
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(AuthError::CallbackTimeout(timeout.as_secs()));
             }
-        }
 
-        if let Some(err) = error {
+            let accept_res = tokio::time::timeout(remaining, self.listener.accept())
+                .await
+                .map_err(|_| AuthError::CallbackTimeout(timeout.as_secs()))?;
+            let (mut stream, _) = accept_res?;
+
+            let read_remaining = deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .min(Duration::from_secs(2));
+            let mut buf = vec![0u8; 8192];
+            let n = match tokio::time::timeout(read_remaining, stream.read(&mut buf)).await {
+                Ok(Ok(n)) if n > 0 => n,
+                _ => continue,
+            };
+
+            let request_text = String::from_utf8_lossy(&buf[..n]);
+            let Some(target) = request_text
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+            else {
+                continue;
+            };
+
+            let Ok(parsed) = Url::parse(&format!("http://127.0.0.1{target}")) else {
+                continue;
+            };
+
+            if parsed.path() != "/oauth/callback" {
+                let _ = write_http_response(&mut stream, 404, "Not Found", "Invalid OAuth callback path.").await;
+                continue;
+            }
+
+            let mut code = None;
+            let mut state = None;
+            let mut error = None;
+            for (k, v) in parsed.query_pairs() {
+                match k.as_ref() {
+                    "code" => code = Some(v.into_owned()),
+                    "state" => state = Some(v.into_owned()),
+                    "error" => error = Some(v.into_owned()),
+                    _ => {}
+                }
+            }
+
+            if let Some(err) = error {
+                let _ = write_http_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    "Google authorization was cancelled or denied. You may close this tab.",
+                )
+                .await;
+                return Err(AuthError::ProviderError(err));
+            }
+
+            if state.as_deref() != Some(expected_state) {
+                let _ = write_http_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    "Invalid OAuth state parameter. Please retry sign-in.",
+                )
+                .await;
+                return Err(AuthError::StateMismatch);
+            }
+
+            let auth_code = code.ok_or(AuthError::MalformedCallback)?;
             let _ = write_http_response(
                 &mut stream,
-                400,
-                "Bad Request",
-                "Google authorization was cancelled or denied. You may close this tab.",
+                200,
+                "OK",
+                "Signed in to Google Drive for Omarchy. You may close this tab and return to your desktop.",
             )
             .await;
-            return Err(AuthError::ProviderError(err));
+            return Ok(auth_code);
         }
-
-        if state.as_deref() != Some(expected_state) {
-            let _ = write_http_response(
-                &mut stream,
-                400,
-                "Bad Request",
-                "Invalid OAuth state parameter. Please retry sign-in.",
-            )
-            .await;
-            return Err(AuthError::StateMismatch);
-        }
-
-        let auth_code = code.ok_or(AuthError::MalformedCallback)?;
-        let _ = write_http_response(
-            &mut stream,
-            200,
-            "OK",
-            "Signed in to Google Drive for Omarchy. You may close this tab and return to your desktop.",
-        )
-        .await;
-        Ok(auth_code)
     }
 }
 
@@ -450,38 +474,14 @@ impl OAuthClient {
         updated.token_type = resp.token_type;
         Ok(updated)
     }
-
-    /// Returns a fresh access token, refreshing and re-persisting via `SecretStore`
-    /// whenever the cached access token is within 120 seconds of expiry.
-    pub async fn get_valid_access_token(
-        &self,
-        store: &dyn SecretStore,
-        config: &OAuthConfig,
-        account_id: &str,
-    ) -> Result<String, AuthError> {
-        let tokens = store
-            .load_tokens(account_id)
-            .await?
-            .ok_or_else(|| AuthError::AccountNotAuthenticated(account_id.to_string()))?;
-
-        let now = Utc::now().timestamp();
-        if !tokens.is_expired(now, 120) {
-            return Ok(tokens.access_token);
-        }
-
-        let (client_id, client_secret) = config.active_credentials(None)?;
-        let refreshed = self
-            .refresh_tokens(&client_id, client_secret.as_deref(), &tokens)
-            .await?;
-        store.store_tokens(&refreshed).await?;
-        Ok(refreshed.access_token)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::MemorySecretStore;
+    use std::sync::Arc;
+    use crate::api::{OAuthTokenProvider, TokenProvider};
+    use crate::secrets::{MemorySecretStore, SecretStore};
     use serde_json::json;
     use tempfile::tempdir;
     use wiremock::matchers::{method, path};
@@ -541,6 +541,20 @@ mod tests {
                 .await
         });
 
+        // Simulate a stray /favicon.ico request and empty TCP preconnect before the real callback
+        let base_loopback = redirect_uri.trim_end_matches("/oauth/callback");
+        let addr: std::net::SocketAddr = base_loopback
+            .trim_start_matches("http://")
+            .parse()
+            .unwrap();
+        drop(tokio::net::TcpStream::connect(addr).await.unwrap());
+        let favicon_resp = http
+            .get(format!("{base_loopback}/favicon.ico"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(favicon_resp.status(), reqwest::StatusCode::NOT_FOUND);
+
         let browser_resp = http.get(&callback_url).send().await.unwrap();
         assert_eq!(browser_resp.status(), reqwest::StatusCode::OK);
 
@@ -560,10 +574,10 @@ mod tests {
         assert_eq!(stored.account_id, "google-sub-42");
         assert_eq!(stored.email, "alex.chen@gmail.com");
 
-        let secrets = MemorySecretStore::new();
+        let secrets = Arc::new(MemorySecretStore::new());
         secrets.store_tokens(&stored).await.unwrap();
 
-        // Force expiry and test refresh
+        // Force expiry and test refresh + in-memory caching via OAuthTokenProvider
         let mut expired = stored.clone();
         expired.expires_at_unix = 0;
         secrets.store_tokens(&expired).await.unwrap();
@@ -575,6 +589,7 @@ mod tests {
                 "expires_in": 3600,
                 "token_type": "Bearer"
             })))
+            .expect(1)
             .mount(&server)
             .await;
 
@@ -586,12 +601,23 @@ mod tests {
             ..Default::default()
         };
         cfg.save_to(&cfg_path).unwrap();
-        let reloaded = OAuthConfig::load_from(&cfg_path).unwrap();
+        let reloaded = Arc::new(OAuthConfig::load_from(&cfg_path).unwrap());
 
-        let fresh = oauth
-            .get_valid_access_token(&secrets, &reloaded, "google-sub-42")
-            .await
-            .unwrap();
+        let provider = OAuthTokenProvider::new(
+            Arc::new(oauth),
+            secrets.clone(),
+            reloaded,
+            "google-sub-42",
+        );
+        let fresh = provider.access_token().await.unwrap();
         assert_eq!(fresh, "ya29.refreshed-token");
+        // Verify refreshed token was persisted to SecretStore
+        assert_eq!(
+            secrets.load_tokens("google-sub-42").await.unwrap().unwrap().access_token,
+            "ya29.refreshed-token"
+        );
+        // Second call must hit the in-memory cache without touching SecretStore or /token
+        secrets.delete_tokens("google-sub-42").await.unwrap();
+        assert_eq!(provider.access_token().await.unwrap(), "ya29.refreshed-token");
     }
 }

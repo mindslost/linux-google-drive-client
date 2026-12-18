@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS drive_items (
     trashed              INTEGER NOT NULL DEFAULT 0,
     can_edit             INTEGER NOT NULL DEFAULT 1,
     web_view_link        TEXT,
+    resource_key         TEXT,
 
     -- Sync Base (last agreed state for 3-way reconciliation)
     base_name            TEXT,
@@ -61,10 +62,11 @@ CREATE TABLE IF NOT EXISTS drive_items (
     pin_mode             TEXT NOT NULL DEFAULT 'none',      -- none|explicit|inherited
     mirror_mode          TEXT NOT NULL DEFAULT 'inherit',   -- inherit|include|exclude
     is_dirty             INTEGER NOT NULL DEFAULT 0,        -- Modified in FUSE cache, awaiting upload
-    last_accessed_at     INTEGER NOT NULL DEFAULT 0,
-
-    UNIQUE(parent_inode, posix_name)
+    last_accessed_at     INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_items_parent_posix_active
+    ON drive_items(parent_inode, posix_name) WHERE trashed = 0;
 
 CREATE INDEX IF NOT EXISTS idx_items_parent ON drive_items(parent_inode);
 CREATE INDEX IF NOT EXISTS idx_items_file_id ON drive_items(file_id);

@@ -4,15 +4,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use chrono::Utc;
 use rand::Rng;
 use reqwest::header::{HeaderValue, RANGE, RETRY_AFTER};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::auth::{AuthError, OAuthClient, OAuthConfig};
-use crate::secrets::SecretStore;
+use crate::secrets::{SecretStore, StoredTokens};
 
 pub const GOOGLE_APIS_BASE: &str = "https://www.googleapis.com";
 
@@ -54,6 +56,7 @@ pub struct OAuthTokenProvider {
     secrets: Arc<dyn SecretStore>,
     config: Arc<OAuthConfig>,
     account_id: String,
+    cached: Mutex<Option<StoredTokens>>,
 }
 
 impl OAuthTokenProvider {
@@ -68,6 +71,7 @@ impl OAuthTokenProvider {
             secrets,
             config,
             account_id: account_id.into(),
+            cached: Mutex::new(None),
         }
     }
 }
@@ -75,11 +79,42 @@ impl OAuthTokenProvider {
 impl TokenProvider for OAuthTokenProvider {
     fn access_token<'a>(&'a self) -> BoxFuture<'a, Result<String, ApiError>> {
         Box::pin(async move {
-            let token = self
+            let mut guard = self.cached.lock().await;
+            let now = Utc::now().timestamp();
+            if let Some(ref tok) = *guard {
+                if !tok.is_expired(now, 120) {
+                    return Ok(tok.access_token.clone());
+                }
+            }
+
+            let tokens = match guard.clone() {
+                Some(t) => t,
+                None => self
+                    .secrets
+                    .load_tokens(&self.account_id)
+                    .await
+                    .map_err(AuthError::from)?
+                    .ok_or_else(|| AuthError::AccountNotAuthenticated(self.account_id.clone()))?,
+            };
+
+            if !tokens.is_expired(now, 120) {
+                let access = tokens.access_token.clone();
+                *guard = Some(tokens);
+                return Ok(access);
+            }
+
+            let (client_id, client_secret) = self.config.active_credentials(None)?;
+            let refreshed = self
                 .oauth
-                .get_valid_access_token(self.secrets.as_ref(), &self.config, &self.account_id)
+                .refresh_tokens(&client_id, client_secret.as_deref(), &tokens)
                 .await?;
-            Ok(token)
+            self.secrets
+                .store_tokens(&refreshed)
+                .await
+                .map_err(AuthError::from)?;
+            let access = refreshed.access_token.clone();
+            *guard = Some(refreshed);
+            Ok(access)
         })
     }
 }
@@ -348,6 +383,21 @@ impl DriveClient {
         })
     }
 
+    pub async fn get_my_drive_root_id(&self) -> Result<String, ApiError> {
+        #[derive(Deserialize)]
+        struct RootIdResponse {
+            id: String,
+        }
+        let url = format!("{}/drive/v3/files/root", self.base_url);
+        let resp = self
+            .send_with_retry(|http, token| {
+                http.get(&url).bearer_auth(token).query(&[("fields", "id")])
+            })
+            .await?;
+        let parsed: RootIdResponse = resp.json().await?;
+        Ok(parsed.id)
+    }
+
     pub async fn get_about(&self) -> Result<DriveAbout, ApiError> {
         let url = format!("{}/drive/v3/about", self.base_url);
         let resp = self
@@ -406,11 +456,19 @@ impl DriveClient {
                         ("q", query),
                         ("pageSize", "1000"),
                         ("supportsAllDrives", "true"),
-                        ("includeItemsFromAllDrives", "true"),
                         ("fields", fields_param.as_str()),
                     ]);
                     if let Some(did) = drive_id {
-                        req = req.query(&[("corpora", "drive"), ("driveId", did)]);
+                        req = req.query(&[
+                            ("includeItemsFromAllDrives", "true"),
+                            ("corpora", "drive"),
+                            ("driveId", did),
+                        ]);
+                    } else {
+                        req = req.query(&[
+                            ("includeItemsFromAllDrives", "false"),
+                            ("corpora", "user"),
+                        ]);
                     }
                     if let Some(ref pt) = page_token {
                         req = req.query(&[("pageToken", pt.as_str())]);

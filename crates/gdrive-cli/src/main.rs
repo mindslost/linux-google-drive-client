@@ -186,9 +186,22 @@ async fn main() -> Result<()> {
             }
         }
         Commands::UnmountAll { lazy } => {
-            if let Ok(daemon) = connect_daemon().await {
-                if daemon.unmount_all(lazy).await.is_ok() {
-                    return Ok(());
+            // Only contact the daemon if it already owns the bus name; never D-Bus-activate
+            // gdrive-daemon.service during systemd ExecStopPost or manual unmount.
+            if let Ok(conn) = zbus::Connection::session().await {
+                let has_owner = match (
+                    zbus::fdo::DBusProxy::new(&conn).await,
+                    gdrive_ipc::DBUS_BUS_NAME.try_into(),
+                ) {
+                    (Ok(dbus), Ok(name)) => dbus.name_has_owner(name).await.unwrap_or(false),
+                    _ => false,
+                };
+                if has_owner {
+                    if let Ok(daemon) = Daemon1Proxy::new(&conn).await {
+                        if daemon.unmount_all(lazy).await.is_ok() {
+                            return Ok(());
+                        }
+                    }
                 }
             }
             // Fallback for systemd ExecStopPost when daemon already exited
