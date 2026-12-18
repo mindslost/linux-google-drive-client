@@ -71,10 +71,10 @@ pub async fn mount_stream_fs(fs: DriveFuseFs, mount_path: &Path) -> io::Result<M
         .gid(gid)
         .allow_other(false)
         .default_permissions(true)
-        .read_only(true)
+        .read_only(false)
         .force_readdir_plus(true);
 
-    info!(path = %mount_path.display(), "mounting read-only rfuse3 Google Drive stream");
+    info!(path = %mount_path.display(), "mounting read-write rfuse3 Google Drive stream");
     let session = Session::new(options).with_workers(4, 64);
     session.mount_with_unprivileged(fs, mount_path).await
 }

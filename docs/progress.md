@@ -1,7 +1,7 @@
 # Implementation Progress — Native Google Drive Client for Omarchy 4.6 & Folio
 
 **Last Updated:** 2026-12-17  
-**Current Phase:** Phase 1 Complete → Ready for Phase 2  
+**Current Phase:** Phase 2 Complete → Ready for Phase 3  
 **Primary Spec:** [Architectural Design & Specification (v2.1)](./specs/Native%20Google%20Drive%20Client%20for%20Omarchy%204.6%20%26%20Folio%20%28Rust%20%2B%20Qt6%29%20%E2%80%94%20Architectural%20Design%20%26%20Specification.md)  
 **Interactive UI Mockup:** [omarchy-gdrive.html](./mockups/omarchy-gdrive.html)
 
@@ -22,7 +22,7 @@
 | :--- | :--- | :--- |
 | **Phase 0** | Workspace bootstrap, IPC contracts, SQLite WAL + FTS5 schema, `wiremock` harness, Qt6 shell | **Completed** |
 | **Phase 1** | OAuth2 PKCE + `oo7`, Drive API v3 client & poller, POSIX bridging + `.gdoc` stubs, read-only `rfuse3` + 4 MiB sparse cache | **Completed** |
-| **Phase 2** | Write-back FUSE3, atomic-save `file_id` preservation, 8 MiB resumable uploads, recursive offline pinning, LRU janitor, `FileStatus1`, `<1.5s` shutdown | Not Started |
+| **Phase 2** | Write-back FUSE3, atomic-save `file_id` preservation, 8 MiB resumable uploads, recursive offline pinning, LRU janitor, `FileStatus1`, `<1.5s` shutdown | **Completed** |
 | **Phase 3** | Three-way Mirror sync (`proptest`), `notify`/inotify move correlation & echo suppression, selective sync tree, hybrid 1-to-1 mappings, `.gdriveignore`, local & UDisks2 USB backup, bandwidth/proxy/NetworkManager | Not Started |
 | **Phase 4** | Folio v1 plugin (`gdrive-cli folio`), 6-tab Qt6/Qt Quick `gdrive-ui`, Omarchy 4.6 Quickshell bar widget (`omarchy-plugin-gdrive`) | Not Started |
 | **Phase 5** | Systemd/D-Bus/MIME/Hyprland integration tests, `pjdfstest` + editor save tests, Arch split `PKGBUILD` (`x86_64`/`aarch64`), `omarchy-pkgs` metadata | Not Started |
@@ -53,14 +53,14 @@
 - [x] Phase 1 `wiremock` + sparse cache + FUSE unit & integration tests (0 compiler warnings, 19/19 Rust tests passing)
 
 ### Phase 2: Write-Back FUSE3, Offline Pinning, `FileStatus1` & Fast Shutdown
-- [ ] FUSE3 write-back materialization (`write`, `truncate`, `create`, `mkdir`, `unlink`, `rmdir`, `setattr`, `rename`)
-- [ ] Atomic-save `rename()` `file_id` preservation (Vim / LibreOffice / VS Code patterns) + open-unlinked handle safety
-- [ ] 2s upload debounce + 8 MiB chunked resumable upload queue (`transfer_queue.resumable_uri` + resume probe)
-- [ ] Recursive offline pinning (`pin_mode`: `none` / `explicit` / `inherited`) + auto-hydration of new remote files under pinned folders
-- [ ] Background LRU cache janitor (respecting pinned & dirty inodes) + `PurgeCleanCache`
-- [ ] Remote revision conflict detection + `conflicts` recording + `ConflictDetected` signal
-- [ ] `org.gdrive.FileStatus1` D-Bus service with lock-free mount-prefix filter & batch `GetPathsStatus`
-- [ ] `<1.5s` `SIGTERM` graceful shutdown (`CancellationToken`, HTTP abort, `wal_checkpoint(PASSIVE)`, FUSE unmount)
+- [x] FUSE3 write-back materialization (`write`, `truncate`, `create`, `mkdir`, `unlink`, `rmdir`, `setattr`, `rename`, `rename2`, `flush`, `fsync`, `release`) (`crates/gdrive-fuse/src/fs.rs`, `crates/gdrive-fuse/src/cache.rs`, `crates/gdrive-fuse/src/mount.rs`)
+- [x] Atomic-save `rename()` `file_id` preservation (Vim / LibreOffice / VS Code patterns, guarded against `.gdoc`/shortcut/read-only hijacking & cross-drive `EXDEV`) + open-unlinked handle safety (`crates/gdrive-core/src/db.rs`, `crates/gdrive-fuse/src/fs.rs`)
+- [x] 2s upload debounce + 8 MiB chunked resumable upload queue (`transfer_queue.resumable_uri` + `308` resume probe + transactional mid-upload edit/unlink protection) (`crates/gdrive-core/src/api.rs`, `crates/gdrive-core/src/transfer.rs`)
+- [x] Recursive offline pinning (`pin_mode`: `none` / `explicit` / `inherited`) + auto-hydration of new/updated remote files under pinned folders & cross-folder pin transitions (`crates/gdrive-core/src/db.rs`, `crates/gdrive-core/src/ingest.rs`, `crates/gdrive-core/src/transfer.rs`)
+- [x] Background LRU cache janitor (paginated past open handles, atomic clean-only check under striped `InodeLocks`) + persisted `SetCacheCap` + `PurgeCleanCache` (`crates/gdrive-fuse/src/cache.rs`, `crates/gdrive-daemon/src/state.rs`)
+- [x] Remote revision conflict detection (`edit_edit` / `edit_delete`) + deduplicated `conflicts` recording & local snapshot copies + `ConflictDetected` D-Bus signal (`crates/gdrive-core/src/transfer.rs`, `crates/gdrive-core/src/ingest.rs`, `crates/gdrive-daemon/src/dbus_service.rs`)
+- [x] `org.gdrive.FileStatus1` D-Bus service with copy-on-write mount-prefix filter, batch `GetPathsStatus`, `SetOfflinePin`, `GetWebLink`, `GetShareLink`, `ForceSyncPath`, `PathStatusChanged`, plus per-account `org.gdrive.Account1` exports & `gdrive-cli` `pin`/`unpin`/`purge-cache`/`folio pin-toggle` (`crates/gdrive-daemon/src/dbus_service.rs`, `crates/gdrive-daemon/src/state.rs`, `crates/gdrive-cli/src/main.rs`)
+- [x] `<1.5s` `SIGTERM` graceful shutdown (`CancellationToken`, immediate HTTP abort, worker abort handles, bounded FUSE unmount with lazy fallback, `wal_checkpoint(PASSIVE)`) (`crates/gdrive-daemon/src/state.rs`, `crates/gdrive-daemon/src/main.rs`)
 
 ### Phase 3: Bidirectional Mirror Sync, Selective Tree, Hybrid Mappings & USB Backup
 - [ ] Three-way Local vs. Base vs. Remote reconciliation state machine + conflict resolution actions (`keep_local`, `keep_remote`, `keep_both`)
@@ -88,6 +88,9 @@
 
 ## Latest Verification Log
 
+- **2026-12-17 (Phase 2 + Clean-Subagent `ponytail-review` Hardening):**
+  - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 32/32 tests across `gdrive-ipc` 3, `gdrive-core` 16, `gdrive-fuse` 9, `gdrive-daemon` 2, `gdrive-cli` 2 — covering 8 MiB resumable upload start/chunk/`308` probe/cancellation/0-byte/mid-upload edit preservation, nested folder creation, My Drive root rename & remote trash, remote revision `edit_edit`/`edit_delete` conflict preservation, recursive offline pinning & auto-hydration, FUSE write-back + atomic-save `file_id` preservation + open-unlinked clean/dirty handle safety + cross-drive `EXDEV`, LRU janitor & `PurgeCleanCache` respecting pinned/dirty/open inodes, `FileStatus1` prefix filter, and `<1.5s` shutdown under stalled 10s HTTP requests)
+  - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 offscreen `Qt6::Test`)
 - **2026-12-17 (Phase 1 Hardening — clean-subagent `ponytail-review`):**
   - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 23/23 tests across `gdrive-ipc` 3, `gdrive-core` 11, `gdrive-fuse` 6, `gdrive-daemon` 1, `gdrive-cli` 2 — covering 6-char ID collision disambiguation, `OAuthTokenProvider` caching/refresh & stray loopback requests, `my_drive_root_id` bootstrap, Shared Drive dedup/removal/name collisions, active-only `UNIQUE` index, paginated FTS5 search path resolution, spawned single-flight chunk retry/cleanup, FUSE shortcuts & `resource_key` stubs, path-traversal guards, `global_paused`, and non-activating `unmount-all`)
   - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 isolated offscreen `Qt6::Test`)

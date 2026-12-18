@@ -859,6 +859,7 @@ dependencies = [
  "chrono",
  "dirs",
  "gdrive-ipc",
+ "md-5 0.10.6",
  "oo7",
  "rand 0.8.8",
  "reqwest",
@@ -869,6 +870,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-util",
  "toml",
  "tracing",
  "url",
@@ -880,14 +882,20 @@ name = "gdrive-daemon"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "gdrive-core",
  "gdrive-fuse",
  "gdrive-ipc",
  "reqwest",
  "rfuse3",
+ "serde_json",
+ "sqlx",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "wiremock",
  "zbus 5.19.0",
 ]
 
@@ -896,6 +904,7 @@ name = "gdrive-fuse"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "chrono",
  "futures-util",
  "gdrive-core",
  "libc",
@@ -906,6 +915,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tracing",
  "wiremock",
 ]

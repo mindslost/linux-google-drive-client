@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use gdrive_ipc::dbus::{Daemon1Proxy, FileStatus1Proxy};
+use gdrive_ipc::dbus::{Account1Proxy, Daemon1Proxy, FileStatus1Proxy};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -36,6 +36,19 @@ enum Commands {
     Pause,
     /// Resume background sync activity
     Resume,
+    /// Pin a file or folder recursively for offline availability
+    Pin {
+        path: PathBuf,
+    },
+    /// Remove offline pin from a file or folder
+    Unpin {
+        path: PathBuf,
+    },
+    /// Purge all clean, unpinned cached blobs for all (or one) accounts
+    PurgeCache {
+        #[arg(long)]
+        account_id: Option<String>,
+    },
     /// Instant local FTS5 search across indexed Drive metadata
     Search {
         query: String,
@@ -158,6 +171,44 @@ async fn main() -> Result<()> {
         Commands::Resume => {
             connect_daemon().await?.set_global_paused(false).await?;
             println!("Sync resumed");
+        }
+        Commands::Pin { path } => {
+            let abs = std::fs::canonicalize(&path).unwrap_or(path);
+            connect_file_status()
+                .await?
+                .set_offline_pin(&abs.display().to_string(), true)
+                .await?;
+            println!("Pinned offline: {}", abs.display());
+        }
+        Commands::Unpin { path } => {
+            let abs = std::fs::canonicalize(&path).unwrap_or(path);
+            connect_file_status()
+                .await?
+                .set_offline_pin(&abs.display().to_string(), false)
+                .await?;
+            println!("Unpinned offline: {}", abs.display());
+        }
+        Commands::PurgeCache { account_id } => {
+            let conn = zbus::Connection::session()
+                .await
+                .context("connect to Session D-Bus")?;
+            let daemon = Daemon1Proxy::new(&conn).await?;
+            let accounts = daemon.list_accounts().await?;
+            let mut total_freed = 0u64;
+            for acc in accounts {
+                if account_id.as_deref().is_some_and(|id| id != acc.account_id) {
+                    continue;
+                }
+                let obj_path = gdrive_ipc::account_object_path(&acc.account_id);
+                let proxy = Account1Proxy::builder(&conn)
+                    .path(obj_path.as_str())?
+                    .build()
+                    .await?;
+                let freed = proxy.purge_clean_cache().await?;
+                total_freed = total_freed.saturating_add(freed);
+                println!("{}: freed {} bytes", acc.email, freed);
+            }
+            println!("Total clean cache freed: {total_freed} bytes");
         }
         Commands::Search {
             query,
@@ -310,6 +361,41 @@ async fn handle_folio(sub: FolioCommands) {
                     }
                     _ => println!("{{\"error\":\"Couldn't resolve Google Drive URL.\"}}"),
                 },
+                "pin-toggle" => {
+                    if paths.is_empty() {
+                        println!("{{}}");
+                        return;
+                    }
+                    let statuses = fs_proxy
+                        .get_paths_status(vec![first.clone()])
+                        .await
+                        .unwrap_or_default();
+                    let currently_pinned = statuses
+                        .first()
+                        .map(|s| s.is_pinned_offline)
+                        .unwrap_or(false);
+                    let next_pinned = !currently_pinned;
+                    let mut ok = true;
+                    for p in paths {
+                        if fs_proxy
+                            .set_offline_pin(&p.display().to_string(), next_pinned)
+                            .await
+                            .is_err()
+                        {
+                            ok = false;
+                        }
+                    }
+                    if ok {
+                        let msg = if next_pinned {
+                            "Marked available offline."
+                        } else {
+                            "Removed offline pin."
+                        };
+                        println!("{}", json!({ "notice": msg }));
+                    } else {
+                        println!("{{\"error\":\"Couldn't update offline pin state.\"}}");
+                    }
+                }
                 "force-sync" => {
                     for p in paths {
                         let _ = fs_proxy.force_sync_path(&p.display().to_string()).await;

@@ -1,15 +1,21 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
+use gdrive_ipc::types::ConflictInfo;
 use thiserror::Error;
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::api::{ApiError, DriveClient};
 use crate::db::{AccountStore, StoreError};
-use crate::ingest::{apply_changes, ingest_files_batch, ingest_shared_drives, ChangedEntry, IngestSummary};
+use crate::ingest::{
+    apply_changes_with_cache, ingest_files_batch_with_cache, ingest_shared_drives, ChangedEntry,
+    IngestSummary,
+};
 
 pub const KV_BOOTSTRAP_COMPLETE: &str = "bootstrap_complete";
 pub const KV_MY_DRIVE_ROOT_ID: &str = "my_drive_root_id";
@@ -29,6 +35,7 @@ pub enum PollerError {
 }
 
 pub type ChangeCallback = Arc<dyn Fn(Vec<ChangedEntry>) + Send + Sync>;
+pub type ConflictCallback = Arc<dyn Fn(Vec<ConflictInfo>) + Send + Sync>;
 
 /// Bootstraps account metadata and runs incremental `changes.list` polling
 /// across My Drive and every active Shared Drive (Spec §5.1).
@@ -39,6 +46,9 @@ pub struct ChangePoller {
     wake: Arc<Notify>,
     paused: Arc<AtomicBool>,
     on_changes: Option<ChangeCallback>,
+    on_conflicts: Option<ConflictCallback>,
+    transfer_wake: Option<Arc<Notify>>,
+    cache_root: Option<PathBuf>,
 }
 
 impl ChangePoller {
@@ -55,11 +65,29 @@ impl ChangePoller {
             wake: Arc::new(Notify::new()),
             paused: Arc::new(AtomicBool::new(false)),
             on_changes,
+            on_conflicts: None,
+            transfer_wake: None,
+            cache_root: None,
         }
     }
 
     pub fn with_pause_flag(mut self, paused: Arc<AtomicBool>) -> Self {
         self.paused = paused;
+        self
+    }
+
+    pub fn with_conflict_callback(mut self, cb: ConflictCallback) -> Self {
+        self.on_conflicts = Some(cb);
+        self
+    }
+
+    pub fn with_transfer_wake(mut self, wake: Arc<Notify>) -> Self {
+        self.transfer_wake = Some(wake);
+        self
+    }
+
+    pub fn with_cache_root(mut self, cache_root: impl Into<PathBuf>) -> Self {
+        self.cache_root = Some(cache_root.into());
         self
     }
 
@@ -124,15 +152,18 @@ impl ChangePoller {
                 .client
                 .list_files_bootstrap("trashed = false", Some(&sd.id))
                 .await?;
-            let res = ingest_files_batch(
+            let res = ingest_files_batch_with_cache(
                 &self.store,
                 &self.account_email,
                 &sd_files,
                 my_drive_root_id.as_deref(),
+                self.cache_root.as_deref(),
             )
             .await?;
             total.upserted += res.upserted;
+            total.queued_downloads += res.queued_downloads;
             total.changed_entries.extend(res.changed_entries);
+            total.conflicts.extend(res.conflicts);
         }
 
         // Fetch My Drive + Shared with Me items
@@ -140,15 +171,18 @@ impl ChangePoller {
             .client
             .list_files_bootstrap("trashed = false", None)
             .await?;
-        let res = ingest_files_batch(
+        let res = ingest_files_batch_with_cache(
             &self.store,
             &self.account_email,
             &user_files,
             my_drive_root_id.as_deref(),
+            self.cache_root.as_deref(),
         )
         .await?;
         total.upserted += res.upserted;
+        total.queued_downloads += res.queued_downloads;
         total.changed_entries.extend(res.changed_entries);
+        total.conflicts.extend(res.conflicts);
 
         self.store
             .set_kv(KV_MY_DRIVE_PAGE_TOKEN, &my_drive_token)
@@ -187,16 +221,19 @@ impl ChangePoller {
 
         let (changes, next_token) = self.client.list_changes(&token, None).await?;
         if !changes.is_empty() {
-            let applied = apply_changes(
+            let applied = apply_changes_with_cache(
                 &self.store,
                 &self.account_email,
                 &changes,
                 my_drive_root_id.as_deref(),
+                self.cache_root.as_deref(),
             )
             .await?;
             total.upserted += applied.upserted;
             total.removed += applied.removed;
+            total.queued_downloads += applied.queued_downloads;
             total.changed_entries.extend(applied.changed_entries);
+            total.conflicts.extend(applied.conflicts);
         }
         if next_token != token {
             self.store
@@ -220,16 +257,19 @@ impl ChangePoller {
             let (sd_changes, next_sd_tok) =
                 self.client.list_changes(&drive_tok, Some(&drive_id)).await?;
             if !sd_changes.is_empty() {
-                let applied = apply_changes(
+                let applied = apply_changes_with_cache(
                     &self.store,
                     &self.account_email,
                     &sd_changes,
                     my_drive_root_id.as_deref(),
+                    self.cache_root.as_deref(),
                 )
                 .await?;
                 total.upserted += applied.upserted;
                 total.removed += applied.removed;
+                total.queued_downloads += applied.queued_downloads;
                 total.changed_entries.extend(applied.changed_entries);
+                total.conflicts.extend(applied.conflicts);
             }
             if next_sd_tok != drive_tok {
                 self.store
@@ -247,6 +287,16 @@ impl ChangePoller {
                 cb(total.changed_entries.clone());
             }
         }
+        if let Some(ref cb) = self.on_conflicts {
+            if !total.conflicts.is_empty() {
+                cb(total.conflicts.clone());
+            }
+        }
+        if total.queued_downloads > 0 {
+            if let Some(ref wake) = self.transfer_wake {
+                wake.notify_one();
+            }
+        }
 
         debug!(
             email = %self.account_email,
@@ -258,10 +308,12 @@ impl ChangePoller {
     }
 
     /// Runs the adaptive background polling loop (15s active -> 60s idle) until cancelled.
-    pub async fn run_loop(&self, mut shutdown: tokio::sync::watch::Receiver<bool>) {
-        if !self.paused.load(Ordering::Relaxed) {
+    pub async fn run_loop(&self, cancel: CancellationToken) {
+        if !self.paused.load(Ordering::Relaxed) && !cancel.is_cancelled() {
             if let Err(err) = self.ensure_bootstrapped().await {
-                warn!(email = %self.account_email, error = %err, "initial bootstrap failed; will retry");
+                if !matches!(err, PollerError::Api(ApiError::Cancelled)) {
+                    warn!(email = %self.account_email, error = %err, "initial bootstrap failed; will retry");
+                }
             }
         }
 
@@ -274,18 +326,15 @@ impl ChangePoller {
             };
 
             tokio::select! {
-                res = shutdown.changed() => {
-                    if res.is_err() || *shutdown.borrow() {
-                        break;
-                    }
-                }
+                biased;
+                _ = cancel.cancelled() => break,
                 _ = self.wake.notified() => {
                     consecutive_idle = 0;
                 }
                 _ = tokio::time::sleep(sleep_for) => {}
             }
 
-            if *shutdown.borrow() {
+            if cancel.is_cancelled() {
                 break;
             }
             if self.paused.load(Ordering::Relaxed) {
@@ -302,7 +351,9 @@ impl ChangePoller {
                 != Some("1")
             {
                 if let Err(err) = self.ensure_bootstrapped().await {
-                    warn!(email = %self.account_email, error = %err, "bootstrap retry failed");
+                    if !matches!(err, PollerError::Api(ApiError::Cancelled)) {
+                        warn!(email = %self.account_email, error = %err, "bootstrap retry failed");
+                    }
                 }
                 continue;
             }
@@ -314,6 +365,7 @@ impl ChangePoller {
                 Ok(_) => {
                     consecutive_idle = consecutive_idle.saturating_add(1);
                 }
+                Err(PollerError::Api(ApiError::Cancelled)) => break,
                 Err(err) => {
                     warn!(email = %self.account_email, error = %err, "changes.list poll error");
                 }
@@ -440,8 +492,8 @@ mod tests {
             .expect("notes.txt added via changes.list");
         assert_eq!(notes.remote_size, 42);
 
-        // Dropping shutdown_tx must exit run_loop cleanly instead of spinning
-        let (tx, rx) = tokio::sync::watch::channel(false);
+        // Cancelling the CancellationToken must exit run_loop cleanly
+        let cancel = CancellationToken::new();
         let paused = Arc::new(AtomicBool::new(true));
         let loop_poller = ChangePoller::new(
             DriveClient::with_base_url(
@@ -455,9 +507,9 @@ mod tests {
             None,
         )
         .with_pause_flag(paused);
-        drop(tx);
-        tokio::time::timeout(Duration::from_secs(1), loop_poller.run_loop(rx))
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(1), loop_poller.run_loop(cancel))
             .await
-            .expect("run_loop exits promptly when shutdown sender is dropped");
+            .expect("run_loop exits promptly when cancelled");
     }
 }

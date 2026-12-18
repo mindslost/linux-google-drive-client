@@ -6,17 +6,24 @@ use std::time::Duration;
 use bytes::Bytes;
 use chrono::Utc;
 use rand::Rng;
-use reqwest::header::{HeaderValue, RANGE, RETRY_AFTER};
+use reqwest::header::{
+    HeaderValue, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, LOCATION, RANGE, RETRY_AFTER,
+};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use thiserror::Error;
 use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use crate::auth::{AuthError, OAuthClient, OAuthConfig};
+use crate::db::FOLDER_MIME_TYPE;
 use crate::secrets::{SecretStore, StoredTokens};
 
 pub const GOOGLE_APIS_BASE: &str = "https://www.googleapis.com";
+/// Default Google Drive resumable upload chunk size (8 MiB, multiple of 256 KiB per Spec §4.4).
+pub const RESUMABLE_CHUNK_SIZE: usize = 8 * 1024 * 1024;
 
 const FILE_FIELDS: &str = "id,name,mimeType,parents,driveId,size,md5Checksum,createdTime,modifiedTime,headRevisionId,trashed,capabilities(canEdit),webViewLink,sharedWithMeTime,resourceKey,shortcutDetails(targetId,targetMimeType)";
 
@@ -35,6 +42,24 @@ pub enum ApiError {
     },
     #[error("JSON decode error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("missing Location header in resumable upload response")]
+    MissingUploadLocation,
+    #[error("Drive API request cancelled")]
+    Cancelled,
+}
+
+#[derive(Debug, Clone)]
+pub enum ResumableProbe {
+    NextOffset(u64),
+    Completed(DriveFile),
+    Expired,
+}
+
+#[derive(Debug, Clone)]
+pub enum ChunkUploadOutcome {
+    Incomplete(u64),
+    Completed(DriveFile),
+    SessionExpired,
 }
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -303,13 +328,14 @@ struct ChangesListResponse {
     new_start_page_token: Option<String>,
 }
 
-/// Async Google Drive API v3 client with automatic retry/backoff and range streaming.
+/// Async Google Drive API v3 client with automatic retry/backoff, cancellation, and range/resumable streaming.
 #[derive(Clone)]
 pub struct DriveClient {
     http: reqwest::Client,
     base_url: String,
     tokens: Arc<dyn TokenProvider>,
     retry: RetryPolicy,
+    cancel: CancellationToken,
 }
 
 impl DriveClient {
@@ -319,6 +345,7 @@ impl DriveClient {
             base_url: GOOGLE_APIS_BASE.into(),
             tokens,
             retry: RetryPolicy::default(),
+            cancel: CancellationToken::new(),
         }
     }
 
@@ -333,26 +360,69 @@ impl DriveClient {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             tokens,
             retry,
+            cancel: CancellationToken::new(),
         }
+    }
+
+    pub fn with_cancel_token(mut self, cancel: CancellationToken) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    pub fn cancel_token(&self) -> &CancellationToken {
+        &self.cancel
     }
 
     async fn send_with_retry<F>(&self, mut build: F) -> Result<reqwest::Response, ApiError>
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
     {
+        self.send_with_retry_accepting(false, &mut build).await
+    }
+
+    async fn send_with_retry_accepting<F>(
+        &self,
+        accept_308_and_gone: bool,
+        build: &mut F,
+    ) -> Result<reqwest::Response, ApiError>
+    where
+        F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+    {
         let mut last_status = StatusCode::INTERNAL_SERVER_ERROR;
 
         for attempt in 0..=self.retry.max_retries {
-            let token = self.tokens.access_token().await?;
-            let resp = build(&self.http, &token).send().await?;
+            if self.cancel.is_cancelled() {
+                return Err(ApiError::Cancelled);
+            }
+            let token = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return Err(ApiError::Cancelled),
+                res = self.tokens.access_token() => res?,
+            };
+            let resp = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return Err(ApiError::Cancelled),
+                res = build(&self.http, &token).send() => res?,
+            };
             let status = resp.status();
 
-            if status.is_success() || status == StatusCode::PARTIAL_CONTENT {
+            if status.is_success()
+                || status == StatusCode::PARTIAL_CONTENT
+                || (accept_308_and_gone
+                    && matches!(
+                        status,
+                        StatusCode::PERMANENT_REDIRECT | StatusCode::NOT_FOUND | StatusCode::GONE
+                    ))
+            {
                 return Ok(resp);
             }
 
             let retry_after = resp.headers().get(RETRY_AFTER).cloned();
-            let body = resp.text().await.unwrap_or_default();
+            let body = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return Err(ApiError::Cancelled),
+                res = resp.text() => res.unwrap_or_default(),
+            };
             let is_rate_limit_403 = status == StatusCode::FORBIDDEN
                 && (body.contains("userRateLimitExceeded") || body.contains("rateLimitExceeded"));
             let retryable =
@@ -374,7 +444,11 @@ impl DriveClient {
                 delay_ms = delay.as_millis() as u64,
                 "Drive API transient error, backing off"
             );
-            tokio::time::sleep(delay).await;
+            tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return Err(ApiError::Cancelled),
+                _ = tokio::time::sleep(delay) => {}
+            }
         }
 
         Err(ApiError::RetriesExhausted {
@@ -565,8 +639,242 @@ impl DriveClient {
                     .header(RANGE, range_val.as_str())
             })
             .await?;
-        Ok(resp.bytes().await?)
+        let bytes = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(ApiError::Cancelled),
+            res = resp.bytes() => res?,
+        };
+        Ok(bytes)
     }
+
+    pub async fn get_file_metadata(&self, file_id: &str) -> Result<DriveFile, ApiError> {
+        let url = format!("{}/drive/v3/files/{file_id}", self.base_url);
+        let resp = self
+            .send_with_retry(|http, token| {
+                http.get(&url).bearer_auth(token).query(&[
+                    ("supportsAllDrives", "true"),
+                    ("fields", FILE_FIELDS),
+                ])
+            })
+            .await?;
+        Ok(resp.json().await?)
+    }
+
+    pub async fn create_folder(
+        &self,
+        name: &str,
+        parent_id: Option<&str>,
+    ) -> Result<DriveFile, ApiError> {
+        let url = format!("{}/drive/v3/files", self.base_url);
+        let body = match parent_id {
+            Some(pid) => json!({ "name": name, "mimeType": FOLDER_MIME_TYPE, "parents": [pid] }),
+            None => json!({ "name": name, "mimeType": FOLDER_MIME_TYPE }),
+        };
+        let resp = self
+            .send_with_retry(|http, token| {
+                http.post(&url)
+                    .bearer_auth(token)
+                    .query(&[("supportsAllDrives", "true"), ("fields", FILE_FIELDS)])
+                    .json(&body)
+            })
+            .await?;
+        Ok(resp.json().await?)
+    }
+
+    pub async fn update_file_metadata(
+        &self,
+        file_id: &str,
+        new_name: Option<&str>,
+        add_parent: Option<&str>,
+        remove_parent: Option<&str>,
+    ) -> Result<DriveFile, ApiError> {
+        let url = format!("{}/drive/v3/files/{file_id}", self.base_url);
+        let mut body = serde_json::Map::new();
+        if let Some(name) = new_name {
+            body.insert("name".into(), json!(name));
+        }
+        let body_val = serde_json::Value::Object(body);
+
+        let resp = self
+            .send_with_retry(|http, token| {
+                let mut req = http
+                    .patch(&url)
+                    .bearer_auth(token)
+                    .query(&[("supportsAllDrives", "true"), ("fields", FILE_FIELDS)])
+                    .json(&body_val);
+                if let Some(add) = add_parent {
+                    req = req.query(&[("addParents", add)]);
+                }
+                if let Some(rem) = remove_parent {
+                    req = req.query(&[("removeParents", rem)]);
+                }
+                req
+            })
+            .await?;
+        Ok(resp.json().await?)
+    }
+
+    /// Moves a remote file to Google Drive Trash (`trashed = true`); never hard-deletes.
+    pub async fn trash_file(&self, file_id: &str) -> Result<(), ApiError> {
+        let url = format!("{}/drive/v3/files/{file_id}", self.base_url);
+        let body = json!({ "trashed": true });
+        self.send_with_retry(|http, token| {
+            http.patch(&url)
+                .bearer_auth(token)
+                .query(&[("supportsAllDrives", "true")])
+                .json(&body)
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Grants anyone-with-link reader access and returns the file's `webViewLink`.
+    pub async fn ensure_anyone_read_link(&self, file_id: &str) -> Result<String, ApiError> {
+        let perm_url = format!("{}/drive/v3/files/{file_id}/permissions", self.base_url);
+        let body = json!({ "type": "anyone", "role": "reader" });
+        // Ignore 403/400 if workspace policy restricts public sharing; fall back to webViewLink.
+        let _ = self
+            .send_with_retry(|http, token| {
+                http.post(&perm_url)
+                    .bearer_auth(token)
+                    .query(&[("supportsAllDrives", "true")])
+                    .json(&body)
+            })
+            .await;
+
+        let meta = self.get_file_metadata(file_id).await?;
+        Ok(meta
+            .web_view_link
+            .filter(|s| s.starts_with("https://"))
+            .unwrap_or_else(|| format!("https://drive.google.com/file/d/{file_id}/view")))
+    }
+
+    /// Initiates a Google Drive resumable upload session (POST for create, PATCH for in-place update)
+    /// and returns the persisted session `Location` URI.
+    pub async fn start_resumable_upload(
+        &self,
+        existing_file_id: Option<&str>,
+        name: &str,
+        parent_id: Option<&str>,
+        mime_type: &str,
+        total_bytes: u64,
+    ) -> Result<String, ApiError> {
+        let (is_update, url, body) = match existing_file_id {
+            Some(fid) => (
+                true,
+                format!("{}/upload/drive/v3/files/{fid}", self.base_url),
+                json!({ "name": name }),
+            ),
+            None => {
+                let b = match parent_id {
+                    Some(pid) => json!({ "name": name, "parents": [pid] }),
+                    None => json!({ "name": name }),
+                };
+                (false, format!("{}/upload/drive/v3/files", self.base_url), b)
+            }
+        };
+
+        let resp = self
+            .send_with_retry(|http, token| {
+                let req = if is_update {
+                    http.patch(&url)
+                } else {
+                    http.post(&url)
+                };
+                req.bearer_auth(token)
+                    .query(&[
+                        ("uploadType", "resumable"),
+                        ("supportsAllDrives", "true"),
+                        ("fields", FILE_FIELDS),
+                    ])
+                    .header("X-Upload-Content-Type", mime_type)
+                    .header("X-Upload-Content-Length", total_bytes.to_string())
+                    .header(CONTENT_TYPE, "application/json; charset=UTF-8")
+                    .json(&body)
+            })
+            .await?;
+
+        let loc = resp
+            .headers()
+            .get(LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| !s.is_empty())
+            .ok_or(ApiError::MissingUploadLocation)?;
+        Ok(loc.to_string())
+    }
+
+    /// Probes an interrupted resumable upload session (`Content-Range: bytes */<total>`)
+    /// to learn the exact next byte offset to resume from.
+    pub async fn probe_resumable_upload(
+        &self,
+        resumable_uri: &str,
+        total_bytes: u64,
+    ) -> Result<ResumableProbe, ApiError> {
+        let content_range = format!("bytes */{total_bytes}");
+        let mut build = |http: &reqwest::Client, token: &str| {
+            http.put(resumable_uri)
+                .bearer_auth(token)
+                .header(CONTENT_LENGTH, "0")
+                .header(CONTENT_RANGE, content_range.as_str())
+        };
+        let resp = self.send_with_retry_accepting(true, &mut build).await?;
+        let status = resp.status();
+        if status == StatusCode::PERMANENT_REDIRECT {
+            let next = parse_resume_range_header(resp.headers().get(RANGE)).unwrap_or(0);
+            return Ok(ResumableProbe::NextOffset(next));
+        }
+        if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
+            return Ok(ResumableProbe::Expired);
+        }
+        let file: DriveFile = resp.json().await?;
+        Ok(ResumableProbe::Completed(file))
+    }
+
+    /// Uploads a single chunk (`[offset, offset + chunk.len() - 1]`) to a resumable session URI.
+    pub async fn upload_resumable_chunk(
+        &self,
+        resumable_uri: &str,
+        offset: u64,
+        total_bytes: u64,
+        chunk: Bytes,
+    ) -> Result<ChunkUploadOutcome, ApiError> {
+        let chunk_len = chunk.len() as u64;
+        let content_range = (total_bytes > 0).then(|| {
+            let end_inclusive = offset + chunk_len.saturating_sub(1);
+            format!("bytes {offset}-{end_inclusive}/{total_bytes}")
+        });
+
+        let mut build = |http: &reqwest::Client, token: &str| {
+            let mut req = http
+                .put(resumable_uri)
+                .bearer_auth(token)
+                .header(CONTENT_LENGTH, chunk_len.to_string());
+            if let Some(ref cr) = content_range {
+                req = req.header(CONTENT_RANGE, cr.as_str());
+            }
+            req.body(chunk.clone())
+        };
+        let resp = self.send_with_retry_accepting(true, &mut build).await?;
+        let status = resp.status();
+        if status == StatusCode::PERMANENT_REDIRECT {
+            // Per Google Drive resumable upload spec, 308 without a Range header means 0 bytes committed.
+            let next = parse_resume_range_header(resp.headers().get(RANGE)).unwrap_or(0);
+            return Ok(ChunkUploadOutcome::Incomplete(next));
+        }
+        if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
+            return Ok(ChunkUploadOutcome::SessionExpired);
+        }
+        let file: DriveFile = resp.json().await?;
+        Ok(ChunkUploadOutcome::Completed(file))
+    }
+}
+
+fn parse_resume_range_header(hdr: Option<&HeaderValue>) -> Option<u64> {
+    let s = hdr?.to_str().ok()?;
+    // Google Drive returns `Range: bytes=0-<last_byte_inclusive>`
+    let trimmed = s.trim().strip_prefix("bytes=").unwrap_or(s.trim());
+    let (_start, end_str) = trimmed.split_once('-')?;
+    end_str.trim().parse::<u64>().ok().map(|end| end.saturating_add(1))
 }
 
 #[cfg(test)]
@@ -656,5 +964,96 @@ mod tests {
 
         let chunk = client.download_range("f-bin", 0, 4).await.unwrap();
         assert_eq!(chunk.as_ref(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn resumable_upload_probe_and_cancellation() {
+        let server = MockServer::start().await;
+        let session_uri = format!("{}/upload-session/abc", server.uri());
+
+        Mock::given(method("POST"))
+            .and(path("/upload/drive/v3/files"))
+            .and(query_param("uploadType", "resumable"))
+            .respond_with(ResponseTemplate::new(200).insert_header("location", session_uri.as_str()))
+            .mount(&server)
+            .await;
+
+        // Chunk 0 -> 308 Resume Incomplete with Range: bytes=0-3
+        Mock::given(method("PUT"))
+            .and(path("/upload-session/abc"))
+            .and(header("content-range", "bytes 0-3/8"))
+            .respond_with(ResponseTemplate::new(308).insert_header("range", "bytes=0-3"))
+            .mount(&server)
+            .await;
+
+        // Resume probe -> 308 with Range: bytes=0-3
+        Mock::given(method("PUT"))
+            .and(path("/upload-session/abc"))
+            .and(header("content-range", "bytes */8"))
+            .respond_with(ResponseTemplate::new(308).insert_header("range", "bytes=0-3"))
+            .mount(&server)
+            .await;
+
+        // Chunk 1 -> 200 OK with created DriveFile
+        Mock::given(method("PUT"))
+            .and(path("/upload-session/abc"))
+            .and(header("content-range", "bytes 4-7/8"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "new-file-1",
+                "name": "doc.txt",
+                "mimeType": "text/plain",
+                "size": "8",
+                "headRevisionId": "rev-1"
+            })))
+            .mount(&server)
+            .await;
+
+        let cancel = CancellationToken::new();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = DriveClient::with_base_url(
+            http,
+            server.uri(),
+            Arc::new(StaticTokenProvider("tok".into())),
+            RetryPolicy::fast_for_tests(),
+        )
+        .with_cancel_token(cancel.clone());
+
+        let loc = client
+            .start_resumable_upload(None, "doc.txt", Some("root"), "text/plain", 8)
+            .await
+            .unwrap();
+        assert_eq!(loc, session_uri);
+
+        match client
+            .upload_resumable_chunk(&loc, 0, 8, Bytes::from_static(b"abcd"))
+            .await
+            .unwrap()
+        {
+            ChunkUploadOutcome::Incomplete(next) => assert_eq!(next, 4),
+            other => panic!("expected Incomplete(4), got {other:?}"),
+        }
+
+        match client.probe_resumable_upload(&loc, 8).await.unwrap() {
+            ResumableProbe::NextOffset(off) => assert_eq!(off, 4),
+            other => panic!("expected NextOffset(4), got {other:?}"),
+        }
+
+        match client
+            .upload_resumable_chunk(&loc, 4, 8, Bytes::from_static(b"efgh"))
+            .await
+            .unwrap()
+        {
+            ChunkUploadOutcome::Completed(f) => {
+                assert_eq!(f.id, "new-file-1");
+                assert_eq!(f.head_revision_id.as_deref(), Some("rev-1"));
+            }
+            other => panic!("expected Completed, got {other:?}"),
+        }
+
+        cancel.cancel();
+        assert!(matches!(
+            client.get_about().await,
+            Err(ApiError::Cancelled)
+        ));
     }
 }

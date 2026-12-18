@@ -1,17 +1,20 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use chrono::{DateTime, Utc};
+use gdrive_ipc::types::ConflictInfo;
 use sqlx::Row;
 
 use crate::api::{DriveChange, DriveFile, DriveSharedDrive};
 use crate::db::{
-    AccountStore, StoreError, FOLDER_MIME_TYPE, INODE_MY_DRIVE, INODE_SHARED_DRIVES,
-    INODE_SHARED_WITH_ME,
+    enqueue_transfer_tx, AccountStore, StoreError, FOLDER_MIME_TYPE, INODE_MY_DRIVE,
+    INODE_SHARED_DRIVES, INODE_SHARED_WITH_ME,
 };
 use crate::posix::{
     append_disambiguator, render_workspace_stub, resolve_sibling_names, sanitize_posix_name,
     workspace_stub_extension, SiblingNameInput,
 };
+use crate::transfer::snapshot_conflict_blob;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangedEntry {
@@ -25,7 +28,9 @@ pub struct ChangedEntry {
 pub struct IngestSummary {
     pub upserted: usize,
     pub removed: usize,
+    pub queued_downloads: usize,
     pub changed_entries: Vec<ChangedEntry>,
+    pub conflicts: Vec<ConflictInfo>,
 }
 
 fn parse_rfc3339_ns(ts: Option<&str>) -> i64 {
@@ -167,6 +172,16 @@ pub async fn ingest_files_batch(
     files: &[DriveFile],
     my_drive_root_id: Option<&str>,
 ) -> Result<IngestSummary, StoreError> {
+    ingest_files_batch_with_cache(store, account_email, files, my_drive_root_id, None).await
+}
+
+pub async fn ingest_files_batch_with_cache(
+    store: &AccountStore,
+    account_email: &str,
+    files: &[DriveFile],
+    my_drive_root_id: Option<&str>,
+    cache_root: Option<&Path>,
+) -> Result<IngestSummary, StoreError> {
     let mut summary = IngestSummary::default();
     if files.is_empty() {
         return Ok(summary);
@@ -228,30 +243,85 @@ pub async fn ingest_files_batch(
     // Sort folders before files so most parents already exist in Pass 1.
     ordered.sort_by_key(|f| if f.mime_type == FOLDER_MIME_TYPE { 0u8 } else { 1u8 });
 
-    // Load known file_id -> inode mapping
-    let existing_rows =
-        sqlx::query("SELECT inode, file_id, head_revision_id FROM drive_items WHERE file_id IS NOT NULL")
-            .fetch_all(&mut *tx)
-            .await?;
-    let mut file_id_to_inode: HashMap<String, i64> = HashMap::with_capacity(existing_rows.len() + files.len());
-    let mut existing_revisions: HashMap<String, Option<String>> = HashMap::with_capacity(existing_rows.len());
+    // Load known file_id -> inode/revision/dirty mapping
+    let existing_rows = sqlx::query(
+        "SELECT inode, file_id, head_revision_id, is_dirty, posix_name FROM drive_items WHERE file_id IS NOT NULL",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut file_id_to_inode: HashMap<String, i64> =
+        HashMap::with_capacity(existing_rows.len() + files.len());
+    let mut existing_revisions: HashMap<String, Option<String>> =
+        HashMap::with_capacity(existing_rows.len());
+    let mut dirty_inodes: HashMap<i64, String> = HashMap::new();
     for row in existing_rows {
         let fid: String = row.try_get("file_id")?;
         let ino: i64 = row.try_get("inode")?;
         let rev: Option<String> = row.try_get("head_revision_id")?;
+        let is_dirty: i64 = row.try_get("is_dirty")?;
         file_id_to_inode.insert(fid.clone(), ino);
         existing_revisions.insert(fid, rev);
+        if is_dirty != 0 {
+            let pname: String = row.try_get("posix_name")?;
+            dirty_inodes.insert(ino, pname);
+        }
     }
     if let Some(root_id) = my_drive_root_id {
         file_id_to_inode.insert(root_id.to_string(), INODE_MY_DRIVE);
     }
     file_id_to_inode.insert("root".to_string(), INODE_MY_DRIVE);
 
+    // Track inodes that have pending conflict (dirty locally while remote changed) so Pass 2 skips clobbering them.
+    let mut skipped_dirty_inodes: HashSet<i64> = HashSet::new();
+    let mut pending_conflicts: Vec<(i64, &'static str, String, Option<String>)> = Vec::new();
+
     // First insert placeholders for all items with NULL parent_inode (safe against UNIQUE index
     // and FK ordering), then attach resolved parent_inode + final posix_name in Pass 2.
     for f in &ordered {
         if let Some(&ino) = file_id_to_inode.get(&f.id) {
             if ino <= 5 {
+                continue;
+            }
+            if let Some(dirty_name) = dirty_inodes.get(&ino) {
+                let rev_changed = existing_revisions
+                    .get(&f.id)
+                    .and_then(|r| r.as_deref())
+                    != f.head_revision_id.as_deref();
+                if f.trashed || rev_changed {
+                    let conflict_type = if f.trashed { "edit_delete" } else { "edit_edit" };
+                    let remote_size: i64 = f
+                        .size
+                        .as_deref()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let mtime_ns = parse_rfc3339_ns(f.modified_time.as_deref());
+                    // Update remote metadata columns for visibility, but preserve local dirty blob/name/size!
+                    sqlx::query(
+                        r#"
+                        UPDATE drive_items SET
+                            remote_size = ?2,
+                            remote_md5 = ?3,
+                            remote_mtime_ns = ?4,
+                            head_revision_id = ?5,
+                            sync_state = 'conflict'
+                        WHERE inode = ?1
+                        "#,
+                    )
+                    .bind(ino)
+                    .bind(remote_size)
+                    .bind(&f.md5_checksum)
+                    .bind(mtime_ns)
+                    .bind(&f.head_revision_id)
+                    .execute(&mut *tx)
+                    .await?;
+                    pending_conflicts.push((
+                        ino,
+                        conflict_type,
+                        dirty_name.clone(),
+                        f.head_revision_id.clone(),
+                    ));
+                }
+                skipped_dirty_inodes.insert(ino);
                 continue;
             }
         }
@@ -319,7 +389,12 @@ pub async fn ingest_files_batch(
                     trashed = 0,
                     can_edit = ?15,
                     web_view_link = ?16,
-                    resource_key = ?17
+                    resource_key = ?17,
+                    base_name = ?4,
+                    base_parent_id = ?3,
+                    base_md5 = ?12,
+                    base_mtime_ns = ?13,
+                    base_revision_id = ?14
                 WHERE inode = ?1
                 "#,
             )
@@ -357,13 +432,15 @@ pub async fn ingest_files_batch(
                     remote_name, posix_name, mime_type, is_folder, is_google_doc,
                     shortcut_target_id, shortcut_target_mime,
                     remote_size, remote_md5, remote_mtime_ns, head_revision_id,
-                    trashed, can_edit, web_view_link, resource_key
+                    trashed, can_edit, web_view_link, resource_key,
+                    base_name, base_parent_id, base_md5, base_mtime_ns, base_revision_id
                 ) VALUES (
                     ?1, ?2, NULL, ?3,
                     ?4, ?5, ?6, ?7, ?8,
                     ?9, ?10,
                     ?11, ?12, ?13, ?14,
-                    0, ?15, ?16, ?17
+                    0, ?15, ?16, ?17,
+                    ?4, ?3, ?12, ?13, ?14
                 )
                 "#,
             )
@@ -395,7 +472,7 @@ pub async fn ingest_files_batch(
         }
     }
 
-    // Pass 2: attach resolved `parent_inode` and collision-free `posix_name`.
+    // Pass 2: attach resolved `parent_inode`, collision-free `posix_name`, and inherit offline pins.
     for f in &ordered {
         if f.trashed {
             continue;
@@ -403,7 +480,7 @@ pub async fn ingest_files_batch(
         let Some(&ino) = file_id_to_inode.get(&f.id) else {
             continue;
         };
-        if ino <= 5 {
+        if ino <= 5 || skipped_dirty_inodes.contains(&ino) {
             continue;
         }
         let parent_inode = resolve_parent_inode(f, ino, &file_id_to_inode);
@@ -429,6 +506,49 @@ pub async fn ingest_files_batch(
             .execute(&mut *tx)
             .await?;
 
+        // Spec §4.3: newly ingested items under a pinned folder inherit pin_mode='inherited',
+        // and any pinned item (explicit OR inherited) queues background chunk hydration on create/update.
+        let parent_pinned: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(is_pinned_offline, 0) FROM drive_items WHERE inode = ?1",
+        )
+        .bind(parent_inode)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(0);
+
+        let row = sqlx::query(
+            "SELECT pin_mode, is_pinned_offline, is_folder, is_google_doc, remote_size FROM drive_items WHERE inode = ?1",
+        )
+        .bind(ino)
+        .fetch_one(&mut *tx)
+        .await?;
+        let pin_mode: String = row.try_get("pin_mode")?;
+        let mut item_pinned: bool = row.try_get::<i64, _>("is_pinned_offline")? != 0;
+        let is_folder: i64 = row.try_get("is_folder")?;
+        let is_gdoc: i64 = row.try_get("is_google_doc")?;
+        let remote_size: i64 = row.try_get("remote_size")?;
+
+        if parent_pinned != 0 && pin_mode == "none" {
+            sqlx::query(
+                "UPDATE drive_items SET pin_mode = 'inherited', is_pinned_offline = 1 WHERE inode = ?1",
+            )
+            .bind(ino)
+            .execute(&mut *tx)
+            .await?;
+            item_pinned = true;
+        }
+        if item_pinned && is_folder == 0 && is_gdoc == 0 && remote_size > 0 {
+            let rev_changed = existing_revisions
+                .get(&f.id)
+                .and_then(|r| r.as_deref())
+                != f.head_revision_id.as_deref();
+            let is_new = !existing_revisions.contains_key(&f.id);
+            if is_new || rev_changed || (parent_pinned != 0 && pin_mode == "none") {
+                enqueue_transfer_tx(&mut tx, ino, "download", 60, remote_size as u64, 0).await?;
+                summary.queued_downloads += 1;
+            }
+        }
+
         summary.upserted += 1;
         summary.changed_entries.push(ChangedEntry {
             inode: ino,
@@ -439,6 +559,26 @@ pub async fn ingest_files_batch(
     }
 
     tx.commit().await?;
+
+    for (ino, ctype, dirty_name, remote_rev) in pending_conflicts {
+        let (copy_path, local_md5) = match cache_root {
+            Some(root) => snapshot_conflict_blob(root, ino, &dirty_name).await,
+            None => (format!("blobs/{ino}.bin"), None),
+        };
+        if let Ok(Some(info)) = store
+            .record_conflict(
+                ino,
+                ctype,
+                &copy_path,
+                remote_rev.as_deref(),
+                local_md5.as_deref(),
+            )
+            .await
+        {
+            summary.conflicts.push(info);
+        }
+    }
+
     Ok(summary)
 }
 
@@ -449,6 +589,16 @@ pub async fn apply_changes(
     account_email: &str,
     changes: &[DriveChange],
     my_drive_root_id: Option<&str>,
+) -> Result<IngestSummary, StoreError> {
+    apply_changes_with_cache(store, account_email, changes, my_drive_root_id, None).await
+}
+
+pub async fn apply_changes_with_cache(
+    store: &AccountStore,
+    account_email: &str,
+    changes: &[DriveChange],
+    my_drive_root_id: Option<&str>,
+    cache_root: Option<&Path>,
 ) -> Result<IngestSummary, StoreError> {
     let mut summary = IngestSummary::default();
 
@@ -521,6 +671,7 @@ pub async fn apply_changes(
 
     if !removed_ids.is_empty() {
         let now = Utc::now().timestamp();
+        let mut edit_delete_conflicts: Vec<(i64, String, Option<String>)> = Vec::new();
         let mut tx = store.writer().begin().await?;
         for did in &removed_drive_ids {
             sqlx::query("UPDATE shared_drives SET hidden = 1, updated_at = ?2 WHERE drive_id = ?1")
@@ -531,7 +682,7 @@ pub async fn apply_changes(
         }
         for fid in &removed_ids {
             if let Some(row) = sqlx::query(
-                "SELECT inode, COALESCE(parent_inode, 2) AS parent_inode, posix_name FROM drive_items WHERE file_id = ?1 AND trashed = 0",
+                "SELECT inode, COALESCE(parent_inode, 2) AS parent_inode, posix_name, is_dirty, head_revision_id FROM drive_items WHERE file_id = ?1 AND trashed = 0",
             )
             .bind(fid)
             .fetch_optional(&mut *tx)
@@ -540,6 +691,19 @@ pub async fn apply_changes(
                 let ino: i64 = row.try_get("inode")?;
                 let parent_inode: i64 = row.try_get("parent_inode")?;
                 let posix_name: String = row.try_get("posix_name")?;
+                let is_dirty: i64 = row.try_get("is_dirty")?;
+                let rev: Option<String> = row.try_get("head_revision_id")?;
+
+                // Never clobber an unsynced dirty local edit when remote is deleted/trashed!
+                if is_dirty != 0 {
+                    sqlx::query("UPDATE drive_items SET sync_state = 'conflict' WHERE inode = ?1")
+                        .bind(ino)
+                        .execute(&mut *tx)
+                        .await?;
+                    edit_delete_conflicts.push((ino, posix_name, rev));
+                    continue;
+                }
+
                 sqlx::query("UPDATE drive_items SET trashed = 1 WHERE inode = ?1")
                     .bind(ino)
                     .execute(&mut *tx)
@@ -558,13 +722,41 @@ pub async fn apply_changes(
             }
         }
         tx.commit().await?;
+
+        for (ino, dirty_name, rev) in edit_delete_conflicts {
+            let (copy_path, local_md5) = match cache_root {
+                Some(root) => snapshot_conflict_blob(root, ino, &dirty_name).await,
+                None => (format!("blobs/{ino}.bin"), None),
+            };
+            if let Ok(Some(info)) = store
+                .record_conflict(
+                    ino,
+                    "edit_delete",
+                    &copy_path,
+                    rev.as_deref(),
+                    local_md5.as_deref(),
+                )
+                .await
+            {
+                summary.conflicts.push(info);
+            }
+        }
     }
 
     if !upserts.is_empty() {
-        let us = ingest_files_batch(store, account_email, &upserts, my_drive_root_id).await?;
+        let us = ingest_files_batch_with_cache(
+            store,
+            account_email,
+            &upserts,
+            my_drive_root_id,
+            cache_root,
+        )
+        .await?;
         summary.upserted += us.upserted;
         summary.removed += us.removed;
+        summary.queued_downloads += us.queued_downloads;
         summary.changed_entries.extend(us.changed_entries);
+        summary.conflicts.extend(us.conflicts);
     }
 
     Ok(summary)

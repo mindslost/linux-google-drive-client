@@ -48,16 +48,20 @@ async fn main() -> Result<()> {
         .await?;
 
     info!(bus = DBUS_BUS_NAME, path = DBUS_ROOT_PATH, "Session D-Bus service active");
-    let _ = &connection;
+    state.set_dbus_connection(connection.clone()).await;
 
     if let Err(err) = state.load_existing_accounts().await {
         warn!(error = %err, "error loading stored accounts on startup");
     }
 
     wait_for_shutdown_signal().await;
-    info!("shutdown signal received; unmounting FUSE3 and checkpointing SQLite WAL");
-    state.unmount_all(false).await;
-    info!("gdrive-daemon shutdown complete");
+    let shutdown_start = std::time::Instant::now();
+    info!("shutdown signal received; cancelling transfers, unmounting FUSE3, and checkpointing SQLite WAL");
+    state.graceful_shutdown(false).await;
+    info!(
+        elapsed_ms = shutdown_start.elapsed().as_millis() as u64,
+        "gdrive-daemon shutdown complete"
+    );
     Ok(())
 }
 
