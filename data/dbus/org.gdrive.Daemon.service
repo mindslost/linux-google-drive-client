@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.gdrive.Daemon
+Exec=/usr/bin/gdrive-daemon
+SystemdService=gdrive-daemon.service

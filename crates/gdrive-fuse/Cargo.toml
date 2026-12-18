@@ -1,0 +1,22 @@
+[package]
+name = "gdrive-fuse"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+futures-util.workspace = true
+gdrive-core.workspace = true
+libc.workspace = true
+rfuse3.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+wiremock.workspace = true

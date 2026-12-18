@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Google Workspace Document Opener
+Exec=/usr/bin/gdrive-cli open %f
+MimeType=application/x-gdrive-gdoc;application/x-gdrive-gsheet;application/x-gdrive-gslides;application/x-gdrive-gdraw;application/x-gdrive-gform;
+NoDisplay=true
+Terminal=false

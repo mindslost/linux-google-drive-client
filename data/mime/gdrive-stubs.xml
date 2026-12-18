@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-gdrive-gdoc">
+    <comment>Google Docs shortcut</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gdoc"/>
+  </mime-type>
+  <mime-type type="application/x-gdrive-gsheet">
+    <comment>Google Sheets shortcut</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gsheet"/>
+  </mime-type>
+  <mime-type type="application/x-gdrive-gslides">
+    <comment>Google Slides shortcut</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gslides"/>
+  </mime-type>
+  <mime-type type="application/x-gdrive-gdraw">
+    <comment>Google Drawings shortcut</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gdraw"/>
+  </mime-type>
+  <mime-type type="application/x-gdrive-gform">
+    <comment>Google Forms shortcut</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gform"/>
+  </mime-type>
+</mime-info>

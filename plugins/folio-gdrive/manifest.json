@@ -1,0 +1,53 @@
+{
+  "folio": 1,
+  "requires": ["gdrive-cli"],
+  "poll": { "command": ["gdrive-cli", "folio", "poll"], "every": 10 },
+  "section": { "title": "Google Drive" },
+  "actions": [
+    {
+      "id": "share-link",
+      "label": "Google Drive Link",
+      "menu": "share",
+      "command": ["gdrive-cli", "folio", "action", "share-link"],
+      "under": ["~/GoogleDrive/"],
+      "single": true,
+      "busy": "Getting a Google Drive link for %1…"
+    },
+    {
+      "id": "open-web",
+      "label": "Open in Google Drive",
+      "menu": "main",
+      "command": ["gdrive-cli", "folio", "action", "open-web"],
+      "under": ["~/GoogleDrive/"],
+      "single": true
+    },
+    {
+      "id": "pin-toggle",
+      "label": "Toggle Available Offline",
+      "menu": "main",
+      "command": ["gdrive-cli", "folio", "action", "pin-toggle"],
+      "under": ["~/GoogleDrive/"]
+    },
+    {
+      "id": "mirror-locally",
+      "label": "Mirror This Folder Locally…",
+      "menu": "main",
+      "command": ["gdrive-cli", "folio", "action", "mirror-locally"],
+      "under": ["~/GoogleDrive/"],
+      "types": ["inode/directory"],
+      "single": true,
+      "detach": true
+    },
+    {
+      "id": "force-sync",
+      "label": "Force Sync Now",
+      "menu": "main",
+      "command": ["gdrive-cli", "folio", "action", "force-sync"],
+      "under": ["~/GoogleDrive/"]
+    }
+  ],
+  "details": {
+    "command": ["gdrive-cli", "folio", "details"],
+    "under": ["~/GoogleDrive/"]
+  }
+}

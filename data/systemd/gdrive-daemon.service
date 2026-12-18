@@ -1,0 +1,18 @@
+[Unit]
+Description=Google Drive Native Omarchy Sync & FUSE3 Daemon
+After=graphical-session.target network-online.target dbus.socket
+Wants=network-online.target
+
+[Service]
+Type=dbus
+BusName=org.gdrive.Daemon
+ExecStart=/usr/bin/gdrive-daemon
+ExecStopPost=-/usr/bin/gdrive-cli unmount-all --lazy
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=1.8s
+MemoryHigh=1G
+OOMPolicy=continue
+
+[Install]
+WantedBy=graphical-session.target

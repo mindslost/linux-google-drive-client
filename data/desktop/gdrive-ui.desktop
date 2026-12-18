@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Google Drive
+Comment=Native Google Drive client for Omarchy 4.6 & Folio
+Exec=/usr/bin/gdrive-ui
+Icon=gdrive-omarchy
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+StartupWMClass=gdrive-ui

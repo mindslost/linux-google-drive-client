@@ -1,0 +1,17 @@
+[package]
+name = "gdrive-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gdrive-core.workspace = true
+gdrive-fuse.workspace = true
+gdrive-ipc.workspace = true
+reqwest.workspace = true
+rfuse3.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true

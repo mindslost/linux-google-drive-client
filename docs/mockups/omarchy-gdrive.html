@@ -1,0 +1,2413 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="tokyo-night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>gdrive-ui • Google Drive for Omarchy 4.6</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* =========================================================================
+       OMARCHY 4.6 LIVE THEME ENGINE (8 AUTHENTIC THEMES)
+       ========================================================================= */
+    :root, [data-theme="tokyo-night"] {
+      --bg: #1a1b26;
+      --bg-elevated: #16161e;
+      --bg-surface: #24283b;
+      --bg-hover: #292e42;
+      --fg: #c0caf5;
+      --fg-muted: #787c99;
+      --border: #2f3549;
+      --accent: #7aa2f7;
+      --accent-soft: rgba(122, 162, 247, 0.14);
+      --green: #9ece6a;
+      --green-soft: rgba(158, 206, 106, 0.14);
+      --yellow: #e0af68;
+      --yellow-soft: rgba(224, 175, 104, 0.14);
+      --red: #f7768e;
+      --red-soft: rgba(247, 118, 142, 0.14);
+      --cyan: #7dcfff;
+      --bar-bg: rgba(22, 22, 30, 0.78);
+      --wallpaper: radial-gradient(circle at 20% 20%, rgba(122, 162, 247, 0.12), transparent 45%),
+                   radial-gradient(circle at 80% 80%, rgba(187, 154, 247, 0.10), transparent 45%),
+                   #11121a;
+      --grid-line: rgba(122, 162, 247, 0.04);
+    }
+
+    [data-theme="catppuccin-mocha"] {
+      --bg: #1e1e2e;
+      --bg-elevated: #181825;
+      --bg-surface: #313244;
+      --bg-hover: #3b3d52;
+      --fg: #cdd6f4;
+      --fg-muted: #9399b2;
+      --border: #45475a;
+      --accent: #89b4fa;
+      --accent-soft: rgba(137, 180, 250, 0.15);
+      --green: #a6e3a1;
+      --green-soft: rgba(166, 227, 161, 0.14);
+      --yellow: #f9e2af;
+      --yellow-soft: rgba(249, 226, 175, 0.14);
+      --red: #f38ba8;
+      --red-soft: rgba(243, 139, 168, 0.14);
+      --cyan: #94e2d5;
+      --bar-bg: rgba(24, 24, 37, 0.80);
+      --wallpaper: radial-gradient(circle at 18% 25%, rgba(137, 180, 250, 0.13), transparent 45%),
+                   radial-gradient(circle at 85% 75%, rgba(203, 166, 247, 0.11), transparent 45%),
+                   #11111b;
+      --grid-line: rgba(137, 180, 250, 0.04);
+    }
+
+    [data-theme="gruvbox-dark"] {
+      --bg: #282828;
+      --bg-elevated: #1d2021;
+      --bg-surface: #3c3836;
+      --bg-hover: #504945;
+      --fg: #ebdbb2;
+      --fg-muted: #a89984;
+      --border: #504945;
+      --accent: #83a598;
+      --accent-soft: rgba(131, 165, 152, 0.16);
+      --green: #b8bb26;
+      --green-soft: rgba(184, 187, 38, 0.15);
+      --yellow: #fabd2f;
+      --yellow-soft: rgba(250, 189, 47, 0.15);
+      --red: #fb4934;
+      --red-soft: rgba(251, 73, 52, 0.15);
+      --cyan: #8ec07c;
+      --bar-bg: rgba(29, 32, 33, 0.82);
+      --wallpaper: radial-gradient(circle at 22% 20%, rgba(250, 189, 47, 0.09), transparent 45%),
+                   radial-gradient(circle at 80% 80%, rgba(131, 165, 152, 0.10), transparent 45%),
+                   #191b1c;
+      --grid-line: rgba(235, 219, 178, 0.03);
+    }
+
+    [data-theme="nord"] {
+      --bg: #2e3440;
+      --bg-elevated: #242933;
+      --bg-surface: #3b4252;
+      --bg-hover: #434c5e;
+      --fg: #eceff4;
+      --fg-muted: #9aa5b9;
+      --border: #4c566a;
+      --accent: #88c0d0;
+      --accent-soft: rgba(136, 192, 208, 0.15);
+      --green: #a3be8c;
+      --green-soft: rgba(163, 190, 140, 0.15);
+      --yellow: #ebcb8b;
+      --yellow-soft: rgba(235, 203, 139, 0.15);
+      --red: #bf616a;
+      --red-soft: rgba(191, 97, 106, 0.18);
+      --cyan: #8fbcbb;
+      --bar-bg: rgba(36, 41, 51, 0.82);
+      --wallpaper: radial-gradient(circle at 20% 20%, rgba(136, 192, 208, 0.12), transparent 45%),
+                   radial-gradient(circle at 82% 80%, rgba(129, 161, 193, 0.10), transparent 45%),
+                   #1f242d;
+      --grid-line: rgba(136, 192, 208, 0.04);
+    }
+
+    [data-theme="kanagawa"] {
+      --bg: #1f1f28;
+      --bg-elevated: #16161d;
+      --bg-surface: #2a2a37;
+      --bg-hover: #363646;
+      --fg: #dcd7ba;
+      --fg-muted: #727169;
+      --border: #363646;
+      --accent: #7e9cd8;
+      --accent-soft: rgba(126, 156, 216, 0.15);
+      --green: #98bb6c;
+      --green-soft: rgba(152, 187, 108, 0.15);
+      --yellow: #e6c384;
+      --yellow-soft: rgba(230, 195, 132, 0.15);
+      --red: #e46876;
+      --red-soft: rgba(228, 104, 118, 0.15);
+      --cyan: #7fb4ca;
+      --bar-bg: rgba(22, 22, 29, 0.82);
+      --wallpaper: radial-gradient(circle at 20% 25%, rgba(126, 156, 216, 0.12), transparent 45%),
+                   radial-gradient(circle at 80% 75%, rgba(230, 195, 132, 0.08), transparent 45%),
+                   #14141a;
+      --grid-line: rgba(220, 215, 186, 0.03);
+    }
+
+    [data-theme="rose-pine"] {
+      --bg: #191724;
+      --bg-elevated: #14121d;
+      --bg-surface: #26233a;
+      --bg-hover: #312d47;
+      --fg: #e0def4;
+      --fg-muted: #908caa;
+      --border: #393552;
+      --accent: #c4a7e7;
+      --accent-soft: rgba(196, 167, 231, 0.15);
+      --green: #9ccfd8;
+      --green-soft: rgba(156, 207, 216, 0.14);
+      --yellow: #f6c177;
+      --yellow-soft: rgba(246, 193, 119, 0.14);
+      --red: #eb6f92;
+      --red-soft: rgba(235, 111, 146, 0.15);
+      --cyan: #31748f;
+      --bar-bg: rgba(20, 18, 29, 0.82);
+      --wallpaper: radial-gradient(circle at 20% 20%, rgba(196, 167, 231, 0.12), transparent 45%),
+                   radial-gradient(circle at 82% 80%, rgba(235, 111, 146, 0.09), transparent 45%),
+                   #110f19;
+      --grid-line: rgba(196, 167, 231, 0.04);
+    }
+
+    [data-theme="matte-black"] {
+      --bg: #0d0d0d;
+      --bg-elevated: #050505;
+      --bg-surface: #171717;
+      --bg-hover: #222222;
+      --fg: #f2f2f2;
+      --fg-muted: #8a8a8a;
+      --border: #2a2a2a;
+      --accent: #e5e5e5;
+      --accent-soft: rgba(229, 229, 229, 0.12);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.13);
+      --yellow: #facc15;
+      --yellow-soft: rgba(250, 204, 21, 0.13);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.13);
+      --cyan: #38bdf8;
+      --bar-bg: rgba(5, 5, 5, 0.85);
+      --wallpaper: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04), transparent 55%), #040404;
+      --grid-line: rgba(255, 255, 255, 0.025);
+    }
+
+    [data-theme="catppuccin-latte"] {
+      --bg: #eff1f5;
+      --bg-elevated: #e6e9ef;
+      --bg-surface: #dce0e8;
+      --bg-hover: #ccd0da;
+      --fg: #4c4f69;
+      --fg-muted: #6c6f85;
+      --border: #bcc0cc;
+      --accent: #1e66f5;
+      --accent-soft: rgba(30, 102, 245, 0.12);
+      --green: #40a02b;
+      --green-soft: rgba(64, 160, 43, 0.12);
+      --yellow: #df8e1d;
+      --yellow-soft: rgba(223, 142, 29, 0.14);
+      --red: #d20f39;
+      --red-soft: rgba(210, 15, 57, 0.12);
+      --cyan: #179299;
+      --bar-bg: rgba(230, 233, 239, 0.84);
+      --wallpaper: radial-gradient(circle at 20% 20%, rgba(30, 102, 245, 0.10), transparent 45%),
+                   radial-gradient(circle at 80% 80%, rgba(136, 57, 239, 0.08), transparent 45%),
+                   #dce0e8;
+      --grid-line: rgba(76, 79, 105, 0.05);
+    }
+
+    /* =========================================================================
+       BASE & OMARCHY 4.6 AESTHETIC TOKENS
+       ========================================================================= */
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--wallpaper);
+      color: var(--fg);
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .desktop-grid {
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* No Animations Toggle */
+    .no-animations *, .no-animations *::before, .no-animations *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+
+    /* Omarchy Crisp Controls */
+    .om-panel {
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .om-surface {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border);
+    }
+
+    .om-elevated {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+
+    .om-window {
+      background-color: var(--bg);
+      border: 1px solid var(--accent);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.25);
+    }
+
+    .om-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--fg);
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .om-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--fg-muted);
+    }
+    .om-btn-accent {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .om-btn-accent:hover {
+      background: var(--accent);
+      color: var(--bg-elevated);
+    }
+    .om-btn-danger {
+      background: var(--red-soft);
+      border-color: var(--red);
+      color: var(--red);
+    }
+    .om-btn-danger:hover {
+      background: var(--red);
+      color: var(--bg-elevated);
+    }
+
+    .om-kbd {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 3px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--fg-muted);
+    }
+
+    .om-input {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .om-input:focus {
+      border-color: var(--accent);
+    }
+
+    /* Crisp Toggle Switch */
+    .om-switch {
+      position: relative;
+      width: 34px;
+      height: 18px;
+      border-radius: 3px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .om-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      background: var(--fg-muted);
+      transition: transform 140ms ease, background 140ms ease;
+    }
+    .om-switch.on {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .om-switch.on::after {
+      transform: translateX(16px);
+      background: var(--accent);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--fg-muted); }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+    .pulse-dot { animation: pulseDot 1.3s ease-in-out infinite; }
+
+    /* Range Slider */
+    input[type="range"].om-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type="range"].om-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 2px;
+      background: var(--accent);
+      cursor: pointer;
+      border: 1px solid var(--bg-elevated);
+    }
+  </style>
+</head>
+<body class="desktop-grid select-none">
+
+  <!-- =======================================================================
+       OMARCHY 4.6 TRANSPARENT SHELL BAR (Quickshell / Qt 6.12 Bar)
+       ======================================================================= -->
+  <header id="shell-bar" class="fixed top-0 left-0 right-0 h-8 z-40 flex items-center justify-between px-3 text-xs font-mono"
+          style="background: var(--bar-bg); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border);">
+    <!-- Left: Hyprland Workspaces & Active Window -->
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-1">
+        <span class="px-1.5 py-0.5 rounded-[3px]" style="color: var(--fg-muted);">1</span>
+        <span class="px-1.5 py-0.5 rounded-[3px] font-semibold" style="background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent);">2</span>
+        <span class="px-1.5 py-0.5 rounded-[3px]" style="color: var(--fg-muted);">3</span>
+        <span class="px-1.5 py-0.5 rounded-[3px]" style="color: var(--fg-muted);">4</span>
+      </div>
+      <span class="hidden sm:inline truncate text-[11px]" style="color: var(--fg-muted);">
+        <span style="color: var(--fg);">gdrive-ui</span> • <span id="bar-mount-path">~/GoogleDrive/alex.chen@gmail.com</span>
+      </span>
+    </div>
+
+    <!-- Center: Live Clock -->
+    <div id="shell-clock" class="hidden md:block text-[11px] tracking-tight" style="color: var(--fg);">
+      Thu Dec 17 • 19:54:00
+    </div>
+
+    <!-- Right: omarchy-plugin-gdrive Widget, Theme Switcher, Shortcuts -->
+    <div class="flex items-center gap-2">
+      <!-- omarchy-plugin-gdrive Bar Widget -->
+      <button id="bar-drive-btn" onclick="toggleQuickPopover()"
+              class="flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] text-[11px] cursor-pointer transition-colors"
+              style="background: var(--bg-surface); border: 1px solid var(--border); color: var(--fg);"
+              title="Toggle Omarchy Shell Drive Popover (B)">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);">
+          <path d="M12 3L4.5 16h15L12 3z"/>
+          <path d="M4.5 16l3.2 5h8.6l3.2-5"/>
+          <path d="M8.8 9.5l6.4 11.5"/>
+        </svg>
+        <span id="bar-status-dot" class="w-2 h-2 rounded-full" style="background: var(--green);"></span>
+        <span id="bar-status-text" class="hidden sm:inline">Synced</span>
+      </button>
+
+      <!-- Live Theme Switcher Pill -->
+      <div class="relative">
+        <select id="theme-select" onchange="setTheme(this.value)" aria-label="Omarchy Theme"
+                class="appearance-none cursor-pointer px-2 py-0.5 pr-5 rounded-[3px] text-[11px] font-mono outline-none"
+                style="background: var(--bg-surface); border: 1px solid var(--border); color: var(--fg);">
+          <option value="tokyo-night">Tokyo Night</option>
+          <option value="catppuccin-mocha">Catppuccin Mocha</option>
+          <option value="gruvbox-dark">Gruvbox Dark</option>
+          <option value="nord">Nord</option>
+          <option value="kanagawa">Kanagawa</option>
+          <option value="rose-pine">Rose Pine</option>
+          <option value="matte-black">Matte Black</option>
+          <option value="catppuccin-latte">Catppuccin Latte</option>
+        </select>
+        <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px]" style="color: var(--fg-muted);">▾</span>
+      </div>
+
+      <!-- No Animations Toggle -->
+      <button id="no-anim-btn" onclick="toggleAnimations()"
+              class="hidden lg:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] text-[10px] cursor-pointer"
+              style="background: var(--bg-surface); border: 1px solid var(--border); color: var(--fg-muted);"
+              title="Toggle Omarchy 4.6 No Animations setting">
+        <span>FX</span>
+        <span id="no-anim-state" style="color: var(--green);">ON</span>
+      </button>
+
+      <!-- Shortcuts Pill -->
+      <button onclick="openModal('shortcuts-modal')"
+              class="px-1.5 py-0.5 rounded-[3px] text-[11px] cursor-pointer"
+              style="background: var(--bg-surface); border: 1px solid var(--border); color: var(--fg-muted);"
+              title="Keyboard Shortcuts (?)">?</button>
+    </div>
+  </header>
+
+  <!-- =======================================================================
+       OMARCHY SHELL BAR QUICK POPOVER (Anchored Top-Right)
+       ======================================================================= -->
+  <div id="quick-popover" class="hidden fixed top-10 right-3 w-[340px] max-w-[calc(100vw-24px)] z-50 rounded-[5px] p-3.5 shadow-2xl"
+       style="background: var(--bg); border: 1px solid var(--accent);">
+    <div class="flex items-center justify-between pb-2.5 mb-2.5" style="border-bottom: 1px solid var(--border);">
+      <div class="flex items-center gap-2 min-w-0">
+        <div id="pop-avatar" class="w-7 h-7 rounded-[4px] flex items-center justify-center font-mono text-xs font-semibold"
+             style="background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent);">AC</div>
+        <div class="min-w-0">
+          <div id="pop-email" class="text-xs font-semibold truncate">alex.chen@gmail.com</div>
+          <div id="pop-plan" class="text-[10px] font-mono" style="color: var(--fg-muted);">Personal • Stream (rfuse3)</div>
+        </div>
+      </div>
+      <button onclick="cycleAccount()" class="om-btn text-[10px] py-1 px-2 font-mono" title="Switch Account">Switch</button>
+    </div>
+
+    <!-- Popover Live Sync Status -->
+    <div class="p-2.5 rounded-[4px] mb-2.5" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+      <div class="flex items-center justify-between text-xs mb-1.5">
+        <span id="pop-sync-label" class="font-medium flex items-center gap-1.5">
+          <span id="pop-sync-dot" class="w-2 h-2 rounded-full" style="background: var(--green);"></span>
+          Everything is up to date
+        </span>
+        <span id="pop-sync-speed" class="font-mono text-[10px]" style="color: var(--fg-muted);">0 KB/s</span>
+      </div>
+      <div class="w-full h-1.5 rounded-[2px] overflow-hidden" style="background: var(--bg-surface);">
+        <div id="pop-sync-bar" class="h-full transition-all duration-200" style="width: 100%; background: var(--green);"></div>
+      </div>
+    </div>
+
+    <!-- Quick Action Buttons -->
+    <div class="grid grid-cols-3 gap-1.5 mb-3">
+      <button id="pop-pause-btn" onclick="togglePause()" class="om-btn text-[11px] py-1.5">Pause</button>
+      <button onclick="openInFolio()" class="om-btn text-[11px] py-1.5">Open Folio</button>
+      <button onclick="toggleQuickPopover(); openSearchModal();" class="om-btn om-btn-accent text-[11px] py-1.5">Search</button>
+    </div>
+
+    <!-- 3 Most Recent Files -->
+    <div class="text-[10px] font-mono uppercase tracking-wider mb-1.5" style="color: var(--fg-muted);">Recent Activity</div>
+    <div id="pop-recent-list" class="space-y-1 mb-3"></div>
+
+    <!-- Compact Storage Bar -->
+    <div class="pt-2.5" style="border-top: 1px solid var(--border);">
+      <div class="flex justify-between text-[10px] font-mono mb-1" style="color: var(--fg-muted);">
+        <span>Cloud Storage</span>
+        <span id="pop-storage-text">142.8 GB / 2 TB</span>
+      </div>
+      <div class="w-full h-1.5 rounded-[2px] overflow-hidden" style="background: var(--bg-surface);">
+        <div id="pop-storage-bar" class="h-full" style="width: 7.1%; background: var(--accent);"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       MAIN FLOATING HYPRLAND WINDOW (gdrive-ui • +floating-window)
+       ======================================================================= -->
+  <main class="pt-12 pb-6 px-3 sm:px-6 min-h-screen flex items-center justify-center">
+    <div id="main-window" class="om-window w-full max-w-[1080px] h-[calc(100vh-76px)] min-h-[600px] max-h-[760px] rounded-[6px] flex flex-col overflow-hidden">
+
+      <!-- WINDOW HEADER BAR -->
+      <div class="h-12 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0"
+           style="background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+        <!-- Left: Logo + Title + Daemon Badge -->
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="w-7 h-7 rounded-[4px] flex items-center justify-center" style="background: var(--accent-soft); border: 1px solid var(--accent);">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);">
+              <path d="M12 3L4.5 16h15L12 3z"/>
+              <path d="M4.5 16l3.2 5h8.6l3.2-5"/>
+              <path d="M8.8 9.5l6.4 11.5"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm font-semibold tracking-tight leading-none">Google Drive</h1>
+              <span class="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] font-mono text-[10px]"
+                    style="background: var(--green-soft); color: var(--green); border: 1px solid var(--green);">
+                <span class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+                rfuse3 • daemon active
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center: Enhanced Search Trigger -->
+        <button onclick="openSearchModal()"
+                class="flex-1 max-w-[380px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] text-xs cursor-pointer transition-colors"
+                style="background: var(--bg); border: 1px solid var(--border); color: var(--fg-muted);">
+          <span class="flex items-center gap-2 truncate">
+            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="truncate">Search all Drive files...</span>
+          </span>
+          <span class="om-kbd hidden sm:inline">Ctrl+Alt+G</span>
+        </button>
+
+        <!-- Right: Simulate Sync, Pause/Resume, Account Switcher -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="simulateSync()" class="om-btn hidden sm:inline-flex font-mono text-[11px]" title="Simulate live upload/download queue">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            Simulate Sync
+          </button>
+
+          <button id="hdr-pause-btn" onclick="togglePause()" class="om-btn font-mono text-[11px]" title="Pause / Resume Syncing (P)">
+            <span id="hdr-pause-icon">⏸</span>
+            <span id="hdr-pause-label" class="hidden md:inline">Pause</span>
+          </button>
+
+          <!-- Multi-Account Dropdown -->
+          <div class="relative">
+            <button id="acct-dropdown-btn" onclick="toggleAccountMenu()"
+                    class="flex items-center gap-2 px-2 py-1 rounded-[4px] cursor-pointer text-xs"
+                    style="background: var(--bg-surface); border: 1px solid var(--border);">
+              <span id="hdr-avatar" class="w-5 h-5 rounded-[3px] flex items-center justify-center font-mono text-[10px] font-semibold"
+                    style="background: var(--accent-soft); color: var(--accent);">AC</span>
+              <span id="hdr-email-short" class="hidden lg:inline font-mono text-[11px] max-w-[130px] truncate">alex.chen@gmail.com</span>
+              <span class="text-[10px]" style="color: var(--fg-muted);">▾</span>
+            </button>
+            <div id="acct-menu" class="hidden absolute right-0 top-10 w-64 rounded-[5px] p-1.5 z-50 shadow-xl"
+                 style="background: var(--bg-elevated); border: 1px solid var(--accent);">
+              <div id="acct-menu-list" class="space-y-1 mb-1.5"></div>
+              <div class="pt-1.5" style="border-top: 1px solid var(--border);">
+                <button onclick="toggleAccountMenu(); openOAuthModal();"
+                        class="w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-medium flex items-center gap-2 cursor-pointer"
+                        style="color: var(--accent);">
+                  <span>+</span> Add Google Account (OAuth2 PKCE)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BODY: LEFT NAVIGATION RAIL + MAIN CONTENT -->
+      <div class="flex flex-1 min-h-0 overflow-hidden">
+
+        <!-- LEFT NAVIGATION RAIL -->
+        <aside class="w-14 sm:w-56 shrink-0 flex flex-col justify-between p-2 overflow-y-auto"
+               style="background: var(--bg-elevated); border-right: 1px solid var(--border);">
+          <nav class="space-y-1" id="nav-rail">
+            <button data-tab="home" onclick="switchTab('home')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                <span class="hidden sm:inline truncate">Home</span>
+              </span>
+              <span class="om-kbd hidden sm:inline">1</span>
+            </button>
+
+            <button data-tab="browser" onclick="switchTab('browser')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                <span class="hidden sm:inline truncate">Drive Browser</span>
+              </span>
+              <span class="om-kbd hidden sm:inline">2</span>
+            </button>
+
+            <button data-tab="notifications" onclick="switchTab('notifications')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                <span class="hidden sm:inline truncate">Notifications</span>
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span id="nav-notif-badge" class="px-1.5 py-0.5 rounded-[3px] font-mono text-[10px] font-semibold" style="background: var(--red-soft); color: var(--red);">3</span>
+                <span class="om-kbd hidden sm:inline">3</span>
+              </span>
+            </button>
+
+            <button data-tab="computer" onclick="switchTab('computer')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <span class="hidden sm:inline truncate">My Computer</span>
+              </span>
+              <span class="om-kbd hidden sm:inline">4</span>
+            </button>
+
+            <button data-tab="drive-opts" onclick="switchTab('drive-opts')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                <span class="hidden sm:inline truncate">Google Drive</span>
+              </span>
+              <span class="om-kbd hidden sm:inline">5</span>
+            </button>
+
+            <button data-tab="settings" onclick="switchTab('settings')" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium cursor-pointer">
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+                <span class="hidden sm:inline truncate">Settings</span>
+              </span>
+              <span class="om-kbd hidden sm:inline">6</span>
+            </button>
+          </nav>
+
+          <!-- Bottom Sidebar: Storage Quota, Cache & Open in Folio -->
+          <div class="hidden sm:block pt-3 mt-3 space-y-3" style="border-top: 1px solid var(--border);">
+            <div>
+              <div class="flex justify-between text-[10px] font-mono mb-1" style="color: var(--fg-muted);">
+                <span>Cloud Quota</span>
+                <span id="side-quota-pct">7%</span>
+              </div>
+              <div class="w-full h-1.5 rounded-[2px] overflow-hidden mb-1" style="background: var(--bg-surface);">
+                <div id="side-quota-bar" class="h-full" style="width: 7.1%; background: var(--accent);"></div>
+              </div>
+              <div id="side-quota-text" class="text-[10px] font-mono" style="color: var(--fg-muted);">142.8 GB of 2 TB used</div>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10px] font-mono mb-1" style="color: var(--fg-muted);">
+                <span>Sparse Cache</span>
+                <span id="side-cache-text">4.2 / 10 GB</span>
+              </div>
+              <div class="w-full h-1.5 rounded-[2px] overflow-hidden" style="background: var(--bg-surface);">
+                <div id="side-cache-bar" class="h-full" style="width: 42%; background: var(--cyan);"></div>
+              </div>
+            </div>
+
+            <button onclick="openInFolio()" class="om-btn om-btn-accent w-full py-1.5 font-mono text-[11px]">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              Open in Folio
+            </button>
+          </div>
+        </aside>
+
+        <!-- MAIN VIEWPORT -->
+        <section id="view-container" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          <!-- Dynamically rendered views -->
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- =======================================================================
+       MODALS & OVERLAYS
+       ======================================================================= -->
+
+  <!-- 1. Enhanced Search Modal (Ctrl+Alt+G) -->
+  <div id="search-modal" class="hidden fixed inset-0 z-50 flex items-start justify-center pt-16 px-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('search-modal')">
+    <div class="w-full max-w-[640px] rounded-[6px] overflow-hidden shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center gap-2.5 px-3.5 py-3" style="background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent);"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search-input" type="text" placeholder="Search My Drive, Shared Drives & uncached files..."
+               class="flex-1 bg-transparent border-none outline-none text-sm" style="color: var(--fg);"
+               oninput="renderSearchResults()" />
+        <span class="om-kbd">ESC</span>
+      </div>
+      <!-- Filter Chips -->
+      <div class="flex items-center gap-1.5 px-3.5 py-2 overflow-x-auto" style="border-bottom: 1px solid var(--border); background: var(--bg-elevated);">
+        <button onclick="setSearchFilter('all')" data-sfilter="all" class="sfilter-chip px-2 py-0.5 rounded-[3px] text-[11px] font-mono cursor-pointer">All</button>
+        <button onclick="setSearchFilter('docs')" data-sfilter="docs" class="sfilter-chip px-2 py-0.5 rounded-[3px] text-[11px] font-mono cursor-pointer">Workspace Docs</button>
+        <button onclick="setSearchFilter('pinned')" data-sfilter="pinned" class="sfilter-chip px-2 py-0.5 rounded-[3px] text-[11px] font-mono cursor-pointer">Pinned Offline</button>
+        <button onclick="setSearchFilter('media')" data-sfilter="media" class="sfilter-chip px-2 py-0.5 rounded-[3px] text-[11px] font-mono cursor-pointer">Media</button>
+        <button onclick="setSearchFilter('folders')" data-sfilter="folders" class="sfilter-chip px-2 py-0.5 rounded-[3px] text-[11px] font-mono cursor-pointer">Folders</button>
+      </div>
+      <div id="search-results" class="max-h-[340px] overflow-y-auto divide-y" style="border-color: var(--border);"></div>
+      <div class="px-3.5 py-2 flex items-center justify-between text-[10px] font-mono" style="background: var(--bg-elevated); border-top: 1px solid var(--border); color: var(--fg-muted);">
+        <span>↑↓ Navigate • Enter Open/Inspect</span>
+        <span>SQLite WAL FTS5 • Instant</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. OAuth2 PKCE Add Account Modal -->
+  <div id="oauth-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('oauth-modal')">
+    <div class="w-full max-w-[460px] rounded-[6px] p-5 shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold">Add Google Account (OAuth2 PKCE)</h2>
+        <button onclick="closeModal('oauth-modal')" class="om-kbd cursor-pointer">ESC</button>
+      </div>
+      <p class="text-xs mb-3" style="color: var(--fg-muted);">
+        Authenticates via loopback listener <code class="font-mono" style="color: var(--cyan);">http://127.0.0.1:43912/oauth/callback</code> in Google Chrome and stores refresh tokens in Freedesktop Secret Service (<code class="font-mono">oo7</code>).
+      </p>
+      <div class="space-y-2.5 mb-4">
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Demo Account Email</label>
+          <input id="oauth-email-input" type="email" value="dev.ops@omarchy.org" class="om-input w-full font-mono" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Account Type</label>
+          <select id="oauth-plan-input" class="om-input w-full font-mono">
+            <option value="Workspace • 5 TB">Google Workspace (5 TB)</option>
+            <option value="Personal • 2 TB">Google One Personal (2 TB)</option>
+          </select>
+        </div>
+      </div>
+      <div id="oauth-step-log" class="hidden p-2.5 rounded-[4px] mb-3 font-mono text-[11px] space-y-1" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--green);"></div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('oauth-modal')" class="om-btn">Cancel</button>
+        <button id="oauth-start-btn" onclick="runOAuthFlow()" class="om-btn om-btn-accent">Open in Google Chrome</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Add Local Folder Modal -->
+  <div id="add-folder-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('add-folder-modal')">
+    <div class="w-full max-w-[440px] rounded-[6px] p-5 shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold">Add Local Folder to Sync</h2>
+        <button onclick="closeModal('add-folder-modal')" class="om-kbd cursor-pointer">ESC</button>
+      </div>
+      <div class="space-y-3 mb-4">
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Local Directory Path</label>
+          <input id="new-folder-path" type="text" placeholder="~/Projects/Notes" value="~/Projects/Notes" class="om-input w-full font-mono" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Sync Direction</label>
+          <select id="new-folder-mode" class="om-input w-full font-mono">
+            <option value="Bidirectional Mirror">Bidirectional Mirror (Three-Way Sync)</option>
+            <option value="Upload-Only Backup">Upload-Only Backup (Computers)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('add-folder-modal')" class="om-btn">Cancel</button>
+        <button onclick="confirmAddLocalFolder()" class="om-btn om-btn-accent">Add Folder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3b. Add Hybrid 1-to-1 Folder Mapping Modal (v2.1) -->
+  <div id="hybrid-mapping-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('hybrid-mapping-modal')">
+    <div class="w-full max-w-[480px] rounded-[6px] p-5 shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-sm font-semibold">Add Hybrid Folder Mapping (1-to-1 Native Mirror)</h2>
+        <button onclick="closeModal('hybrid-mapping-modal')" class="om-kbd cursor-pointer">ESC</button>
+      </div>
+      <p class="text-[11px] mb-3" style="color: var(--fg-muted);">
+        Bind a remote Google Drive folder directly to a native local directory (<code class="font-mono">root_type = 'hybrid_folder_mirror'</code>) with zero FUSE overhead while keeping <code class="font-mono">~/GoogleDrive</code> in Stream mode.
+      </p>
+      <div class="space-y-3 mb-4">
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Remote Google Drive Folder</label>
+          <select id="hybrid-remote-select" onchange="suggestHybridLocalDir()" class="om-input w-full font-mono">
+            <option value="My Drive/Engineering">My Drive/Engineering</option>
+            <option value="My Drive/Specs & Architecture">My Drive/Specs & Architecture</option>
+            <option value="My Drive/Finance">My Drive/Finance</option>
+            <option value="My Drive/Assets">My Drive/Assets</option>
+            <option value="Shared drives/Engineering Core">Shared drives/Engineering Core</option>
+            <option value="Shared drives/Engineering Core/RFCs">Shared drives/Engineering Core/RFCs</option>
+            <option value="Shared drives/Design System">Shared drives/Design System</option>
+            <option value="Shared drives/Design System/Tokens">Shared drives/Design System/Tokens</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Local Target Directory</label>
+          <input id="hybrid-local-input" type="text" value="~/Workspace/specs" class="om-input w-full font-mono" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono mb-1" style="color: var(--fg-muted);">Sync Direction</label>
+          <select id="hybrid-dir-select" class="om-input w-full font-mono">
+            <option value="Bidirectional">Bidirectional (Three-Way Sync)</option>
+            <option value="Upload-Only">Upload-Only (Local → Drive)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('hybrid-mapping-modal')" class="om-btn">Cancel</button>
+        <button onclick="confirmAddHybridMapping()" class="om-btn om-btn-accent">Create Mapping</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Diagnostic Logs Modal -->
+  <div id="logs-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('logs-modal')">
+    <div class="w-full max-w-[680px] rounded-[6px] overflow-hidden shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center justify-between px-4 py-3" style="background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+        <span class="text-xs font-mono font-semibold">gdrive-daemon • Scrubbed Journald / Tracing Logs</span>
+        <div class="flex items-center gap-2">
+          <button onclick="copyText(document.getElementById('diag-log-pre').innerText, 'Diagnostic logs copied')" class="om-btn text-[11px] py-1">Copy JSON</button>
+          <button onclick="closeModal('logs-modal')" class="om-kbd cursor-pointer">ESC</button>
+        </div>
+      </div>
+      <pre id="diag-log-pre" class="p-4 text-[11px] font-mono overflow-x-auto max-h-[360px] leading-relaxed" style="background: var(--bg-elevated); color: var(--fg);"></pre>
+    </div>
+  </div>
+
+  <!-- 5. Keyboard Shortcuts Overlay (?) -->
+  <div id="shortcuts-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);" onclick="if(event.target===this) closeModal('shortcuts-modal')">
+    <div class="w-full max-w-[540px] rounded-[6px] p-5 shadow-2xl" style="background: var(--bg); border: 1px solid var(--accent);">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold font-mono">Omarchy 4.6 • Keyboard Shortcuts</h2>
+        <button onclick="closeModal('shortcuts-modal')" class="om-kbd cursor-pointer">ESC</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Switch Sections</span><span class="om-kbd">1 – 6</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Enhanced Search</span><span class="om-kbd">Ctrl+Alt+G / /</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Pause / Resume Sync</span><span class="om-kbd">P</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Cycle Omarchy Theme</span><span class="om-kbd">T</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Toggle Shell Bar Popover</span><span class="om-kbd">B</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Shortcuts Overlay</span><span class="om-kbd">?</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Close Modal / Drawer</span><span class="om-kbd">Esc</span>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-[4px]" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <span>Search Navigation</span><span class="om-kbd">↑ ↓ Enter</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- =======================================================================
+       APPLICATION LOGIC
+       ======================================================================= -->
+  <script>
+    const THEMES = [
+      'tokyo-night', 'catppuccin-mocha', 'gruvbox-dark', 'nord',
+      'kanagawa', 'rose-pine', 'matte-black', 'catppuccin-latte'
+    ];
+
+    const state = {
+      activeTab: 'home',
+      browserSubTab: 'My Drive',
+      activityFilter: 'all',
+      searchFilter: 'all',
+      searchSelectedIndex: 0,
+      selectedStubFile: null,
+      isPaused: false,
+      noAnimations: false,
+      activeAccountIndex: 0,
+      accounts: [
+        {
+          id: 'acc-1',
+          email: 'alex.chen@gmail.com',
+          initials: 'AC',
+          plan: 'Personal • 2 TB',
+          usedGb: 142.8,
+          totalGb: 2048,
+          syncMode: 'stream', // 'stream' | 'mirror'
+          cacheUsedGb: 4.2,
+          cachePinnedGb: 1.8,
+          cacheMaxGb: 10
+        },
+        {
+          id: 'acc-2',
+          email: 'alex@acme-corp.io',
+          initials: 'AW',
+          plan: 'Workspace • 5 TB',
+          usedGb: 1284.5,
+          totalGb: 5120,
+          syncMode: 'stream',
+          cacheUsedGb: 6.4,
+          cachePinnedGb: 3.1,
+          cacheMaxGb: 16
+        }
+      ],
+      activeTransfers: [],
+      recentActivity: [
+        { id: 1, name: 'Omarchy-4.6-Architecture.gdoc', path: 'My Drive/Specs/', type: 'uploaded', ext: 'gdoc', size: '1.2 KB', time: '2m ago' },
+        { id: 2, name: 'rfuse3-sparse-cache.rs', path: 'My Drive/Engineering/', type: 'uploaded', ext: 'rs', size: '48.4 KB', time: '9m ago' },
+        { id: 3, name: 'Folio-Demo-Capture.mp4', path: 'Shared drives/Release Media/', type: 'downloaded', ext: 'mp4', size: '412.0 MB', time: '24m ago' },
+        { id: 4, name: 'Q4-Architecture-Budget.gsheet', path: 'My Drive/Finance/', type: 'error', ext: 'gsheet', size: '2.1 KB', time: '38m ago' },
+        { id: 5, name: 'hyprland-wallpaper-4k.png', path: 'My Drive/Assets/', type: 'downloaded', ext: 'png', size: '14.6 MB', time: '1h ago' },
+        { id: 6, name: 'Linux-Client-Spec-v2.pdf', path: 'Shared with me/', type: 'downloaded', ext: 'pdf', size: '3.8 MB', time: '2h ago' }
+      ],
+      driveFiles: [
+        { id: 'f1', root: 'My Drive', parentId: null, name: 'Omarchy-4.6-Architecture.gdoc', ext: 'gdoc', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '1.2 KB', sizeGb: 0.001, modified: 'Today 19:42', docId: '1KfNaAqkzJI3gzPQOIw6NHoHEnekDR7K-L1MAeQRZkIg', url: 'https://docs.google.com/document/d/1KfNaAqkzJI3gzPQOIw6NHoHEnekDR7K-L1MAeQRZkIg/edit' },
+        { id: 'f2', root: 'My Drive', parentId: null, name: 'Q4-Architecture-Budget.gsheet', ext: 'gsheet', isFolder: false, status: 'Conflict', pinned: true, pinMode: 'explicit', size: '2.1 KB', sizeGb: 0.002, modified: 'Today 19:15', docId: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms', url: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit' },
+        { id: 'f3', root: 'My Drive', parentId: null, name: 'Engineering', ext: 'folder', isFolder: true, expanded: true, status: 'Offline pinned', pinned: true, pinMode: 'explicit', size: '1.4 GB', sizeGb: 1.4, modified: 'Today 18:50' },
+        { id: 'f4', root: 'My Drive', parentId: 'f3', name: 'rfuse3-sparse-cache.rs', ext: 'rs', isFolder: false, status: 'Offline pinned', pinned: true, pinMode: 'inherited', size: '48.4 KB', sizeGb: 0.001, modified: 'Today 19:45' },
+        { id: 'f4b', root: 'My Drive', parentId: 'f3', name: 'Cargo.toml', ext: 'rs', isFolder: false, status: 'Offline pinned', pinned: true, pinMode: 'inherited', size: '3.2 KB', sizeGb: 0.001, modified: 'Today 18:12' },
+        { id: 'f4c', root: 'My Drive', parentId: 'f3', name: 'sync-state-machine.rs', ext: 'rs', isFolder: false, status: 'Offline pinned', pinned: true, pinMode: 'explicit', size: '64.8 KB', sizeGb: 0.001, modified: 'Today 19:38' },
+        { id: 'f5', root: 'My Drive', parentId: null, name: 'Omarchy-Keynote-Deck.gslides', ext: 'gslides', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '1.8 KB', sizeGb: 0.001, modified: 'Yesterday', docId: '19pX8vKzQ02nLm99PqRsTuVwXyZ1234567890AbCdEf', url: 'https://docs.google.com/presentation/d/19pX8vKzQ02nLm99PqRsTuVwXyZ1234567890AbCdEf/edit' },
+        { id: 'f6', root: 'My Drive', parentId: null, name: 'kernel-bench-4k.mp4', ext: 'mp4', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '1.8 GB', sizeGb: 1.8, modified: 'Dec 15' },
+        { id: 'f7', root: 'Shared drives', parentId: null, name: 'Engineering Core', ext: 'folder', isFolder: true, expanded: true, status: 'Online-only', pinned: false, pinMode: 'none', size: '48.2 GB', sizeGb: 0.8, modified: 'Today 17:10' },
+        { id: 'f7a', root: 'Shared drives', parentId: 'f7', name: 'architecture-rfc-04.gdoc', ext: 'gdoc', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '1.4 KB', sizeGb: 0.001, modified: 'Today 16:40', docId: '1Rfc04OmarchyFolioPluginSpec99210a', url: 'https://docs.google.com/document/d/1Rfc04OmarchyFolioPluginSpec99210a/edit' },
+        { id: 'f7b', root: 'Shared drives', parentId: 'f7', name: 'wayland-rules.lua', ext: 'rs', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '6.1 KB', sizeGb: 0.001, modified: 'Dec 16' },
+        { id: 'f8', root: 'Shared drives', parentId: null, name: 'Folio-Demo-Capture.mp4', ext: 'mp4', isFolder: false, status: 'Online-only', pinned: false, pinMode: 'none', size: '412.0 MB', sizeGb: 0.4, modified: 'Today 19:30' },
+        { id: 'f9', root: 'Shared with me', parentId: null, name: 'Linux-Client-Spec-v2.pdf', ext: 'pdf', isFolder: false, status: 'Offline pinned', pinned: true, pinMode: 'explicit', size: '3.8 MB', sizeGb: 0.004, modified: 'Dec 16' },
+        { id: 'f10', root: 'Computers', parentId: null, name: 'omarchy-workstation', ext: 'folder', isFolder: true, expanded: false, status: 'Mirrored', pinned: true, pinMode: 'explicit', size: '24.6 GB', sizeGb: 0.0, modified: 'Today 19:50' }
+      ],
+      selectiveTree: [
+        {
+          id: 'st-mydrive', name: 'My Drive', expanded: true, children: [
+            {
+              id: 'st-eng', name: 'Engineering', sizeGb: 1.4, files: 248, checked: true, expanded: true, children: [
+                { id: 'st-eng-1', name: 'rfuse3-core', sizeGb: 0.18, files: 64, checked: true },
+                { id: 'st-eng-2', name: 'folio-plugin', sizeGb: 0.09, files: 42, checked: true },
+                { id: 'st-eng-3', name: 'benchmarks', sizeGb: 1.13, files: 142, checked: true }
+              ]
+            },
+            { id: 'st-specs', name: 'Specs & Architecture', sizeGb: 0.04, files: 36, checked: true },
+            { id: 'st-fin', name: 'Finance', sizeGb: 0.13, files: 64, checked: true },
+            {
+              id: 'st-media', name: 'Media Archive', sizeGb: 98.4, files: 1420, checked: false, expanded: false, children: [
+                { id: 'st-media-1', name: 'Raw 4K Footage', sizeGb: 84.2, files: 910, checked: false },
+                { id: 'st-media-2', name: 'Podcast Masters', sizeGb: 14.2, files: 510, checked: false }
+              ]
+            },
+            { id: 'st-assets', name: 'Assets', sizeGb: 4.6, files: 312, checked: true }
+          ]
+        },
+        {
+          id: 'st-shared', name: 'Shared drives', expanded: true, children: [
+            {
+              id: 'st-sd-eng', name: 'Engineering Core', sizeGb: 48.2, files: 4120, checked: false, expanded: true, children: [
+                { id: 'st-sd-eng-1', name: 'RFCs', sizeGb: 0.12, files: 118, checked: true },
+                { id: 'st-sd-eng-2', name: 'CI Artifacts', sizeGb: 48.08, files: 4002, checked: false }
+              ]
+            },
+            {
+              id: 'st-sd-des', name: 'Design System', sizeGb: 19.4, files: 1290, checked: true, expanded: false, children: [
+                { id: 'st-sd-des-1', name: 'Tokens', sizeGb: 0.01, files: 42, checked: true },
+                { id: 'st-sd-des-2', name: 'Figma Exports', sizeGb: 19.39, files: 1248, checked: true }
+              ]
+            },
+            { id: 'st-sd-rel', name: 'Release Media', sizeGb: 112.0, files: 318, checked: false }
+          ]
+        }
+      ],
+      appliedMirrorGb: 25.69,
+      appliedFilterRulesCount: 4,
+      hybridMappings: [
+        { id: 'hm1', remote: 'My Drive/Engineering', local: '~/Workspace/drive-engineering', direction: 'Bidirectional', enabled: true, files: 248 },
+        { id: 'hm2', remote: 'Shared drives/Design System/Tokens', local: '~/Workspace/design-tokens', direction: 'Bidirectional', enabled: true, files: 42 }
+      ],
+      conflicts: [
+        {
+          id: 'c1',
+          file: 'Q4-Architecture-Budget.xlsx',
+          type: 'Edit-Edit Conflict',
+          localTime: 'Today 19:14:22',
+          localSize: '184.2 KB',
+          localMd5: 'a94f81c0',
+          remoteTime: 'Today 19:15:04',
+          remoteSize: '186.9 KB',
+          remoteMd5: 'e31b04d9'
+        },
+        {
+          id: 'c2',
+          file: 'release-notes.md',
+          type: 'Edit-Delete Conflict',
+          localTime: 'Today 18:02:11',
+          localSize: '14.8 KB',
+          localMd5: '77c210f4',
+          remoteTime: 'Deleted remotely',
+          remoteSize: '0 B',
+          remoteMd5: 'trashed'
+        }
+      ],
+      usbPrompts: [
+        {
+          id: 'usb-1',
+          name: 'SanDisk Extreme SSD (1 TB)',
+          mount: '/run/media/alex/SANDISK',
+          uuid: '4A8F-91C2'
+        }
+      ],
+      localFolders: [
+        { id: 'lf1', path: '~/Documents', mode: 'Bidirectional Mirror', enabled: true, files: 1420 },
+        { id: 'lf2', path: '~/Pictures', mode: 'Upload-Only Backup', enabled: true, files: 4812 },
+        { id: 'lf3', path: '~/Workspace/Specs', mode: 'Bidirectional Mirror', enabled: true, files: 89 }
+      ],
+      usbBackups: [
+        { id: 'ub1', name: 'Samsung T7 Shield (2 TB)', uuid: '9F12-00A1', mount: '/run/media/alex/T7_SHIELD', enabled: true }
+      ],
+      ignoredUsb: [
+        { id: 'iu1', name: 'ArchISO Ventoy Stick (32 GB)', uuid: 'VNTY-8821' }
+      ],
+      sharedDrivesEnabled: true,
+      sharedDrives: [
+        { id: 'sd1', name: 'Engineering Core', items: 4120, size: '48.2 GB', enabled: true },
+        { id: 'sd2', name: 'Design System', items: 1290, size: '19.4 GB', enabled: true },
+        { id: 'sd3', name: 'Operations & Legal', items: 640, size: '4.1 GB', enabled: false },
+        { id: 'sd4', name: 'Release Media', items: 318, size: '112.0 GB', enabled: true }
+      ],
+      settings: {
+        limitUpload: false,
+        uploadKbps: 15000,
+        limitDownload: false,
+        downloadKbps: 50000,
+        proxyMode: 'auto', // 'auto' | 'direct'
+        autostart: true,
+        promptUsb: true,
+        diffUploads: true,
+        ignoreRaw: false,
+        folioThumbnails: true,
+        oauthMode: 'managed', // 'managed' | 'byoc'
+        byocClientId: '492817402918-omarchy.apps.googleusercontent.com'
+      }
+    };
+
+    /* =========================================================================
+       UTILITIES: TOASTS, CLIPBOARD, CLOCK, THEME
+       ========================================================================= */
+    function getActiveAccount() {
+      return state.accounts[state.activeAccountIndex];
+    }
+
+    function showToast(msg, tone = 'accent') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colorVar = tone === 'green' ? 'var(--green)' : tone === 'red' ? 'var(--red)' : tone === 'yellow' ? 'var(--yellow)' : 'var(--accent)';
+      el.className = 'pointer-events-auto px-3 py-2 rounded-[4px] text-xs font-mono shadow-xl flex items-center gap-2';
+      el.style.cssText = `background: var(--bg-elevated); border: 1px solid ${colorVar}; color: var(--fg);`;
+      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background: ${colorVar};"></span><span>${msg}</span>`;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 2800);
+    }
+
+    function copyText(text, label = 'Copied to Wayland clipboard') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      showToast(label, 'green');
+    }
+
+    function setTheme(themeName) {
+      document.documentElement.setAttribute('data-theme', themeName);
+      document.getElementById('theme-select').value = themeName;
+      showToast(`Theme → ${themeName}`, 'accent');
+    }
+
+    function cycleTheme() {
+      const current = document.documentElement.getAttribute('data-theme') || 'tokyo-night';
+      const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
+      setTheme(next);
+    }
+
+    function toggleAnimations() {
+      state.noAnimations = !state.noAnimations;
+      document.documentElement.classList.toggle('no-animations', state.noAnimations);
+      const label = document.getElementById('no-anim-state');
+      label.textContent = state.noAnimations ? 'OFF' : 'ON';
+      label.style.color = state.noAnimations ? 'var(--yellow)' : 'var(--green)';
+      showToast(state.noAnimations ? 'Omarchy No Animations: Enabled' : 'Animations: Enabled', 'accent');
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const d = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      const t = now.toLocaleTimeString('en-US', { hour12: false });
+      document.getElementById('shell-clock').textContent = `${d} • ${t}`;
+    }
+
+    /* =========================================================================
+       ACCOUNT & SYNC STATE CONTROLS
+       ========================================================================= */
+    function switchAccount(idx) {
+      state.activeAccountIndex = idx;
+      toggleAccountMenu(false);
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(`Switched to ${getActiveAccount().email}`, 'accent');
+    }
+
+    function cycleAccount() {
+      const next = (state.activeAccountIndex + 1) % state.accounts.length;
+      state.activeAccountIndex = next;
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(`Switched to ${getActiveAccount().email}`, 'accent');
+    }
+
+    function toggleAccountMenu(force) {
+      const menu = document.getElementById('acct-menu');
+      const show = typeof force === 'boolean' ? force : menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !show);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      syncHeaderAndSidebar();
+      renderView();
+    }
+
+    function togglePause() {
+      state.isPaused = !state.isPaused;
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(state.isPaused ? 'Syncing paused' : 'Syncing resumed', state.isPaused ? 'yellow' : 'green');
+    }
+
+    let simInterval = null;
+    function simulateSync() {
+      if (state.isPaused) {
+        state.isPaused = false;
+      }
+      state.activeTransfers = [
+        { id: 't1', dir: 'upload', name: 'architecture-spec-v2.1.pdf', chunk: '8 MiB chunk 3/4', progress: 18, speed: '11.2 MB/s' },
+        { id: 't2', dir: 'download', name: 'Folio-Demo-Capture.mp4', chunk: '4 MiB range 14/103', progress: 34, speed: '7.2 MB/s' }
+      ];
+      syncHeaderAndSidebar();
+      renderView();
+      showToast('Started resumable sync transfer queue', 'accent');
+      if (simInterval) clearInterval(simInterval);
+      simInterval = setInterval(() => {
+        if (state.isPaused) return;
+        let active = 0;
+        state.activeTransfers.forEach(t => {
+          t.progress = Math.min(100, t.progress + Math.floor(Math.random() * 14 + 8));
+          if (t.progress < 100) active++;
+        });
+        state.activeTransfers = state.activeTransfers.filter(t => t.progress < 100);
+        if (active === 0 || state.activeTransfers.length === 0) {
+          clearInterval(simInterval);
+          simInterval = null;
+          state.recentActivity.unshift({
+            id: Date.now(),
+            name: 'architecture-spec-v2.1.pdf',
+            path: 'My Drive/Specs/',
+            type: 'uploaded',
+            ext: 'pdf',
+            size: '28.4 MB',
+            time: 'Just now'
+          });
+          showToast('All transfers completed • changes.list synced', 'green');
+        }
+        syncHeaderAndSidebar();
+        if (state.activeTab === 'home') renderView();
+      }, 650);
+    }
+
+    function cancelTransfer(id) {
+      state.activeTransfers = state.activeTransfers.filter(t => t.id !== id);
+      syncHeaderAndSidebar();
+      renderView();
+      showToast('Transfer cancelled (resumable URI persisted)', 'yellow');
+    }
+
+    function openInFolio() {
+      const acc = getActiveAccount();
+      showToast(`org.freedesktop.FileManager1 → Folio ~/GoogleDrive/${acc.email}`, 'accent');
+    }
+
+    function syncHeaderAndSidebar() {
+      const acc = getActiveAccount();
+      const syncing = !state.isPaused && state.activeTransfers.length > 0;
+      const quotaPct = Math.min(100, (acc.usedGb / acc.totalGb) * 100);
+      const cachePct = Math.min(100, (acc.cacheUsedGb / acc.cacheMaxGb) * 100);
+      const totalNotifs = state.conflicts.length + state.usbPrompts.length;
+
+      document.getElementById('bar-mount-path').textContent = `~/GoogleDrive/${acc.email}`;
+      document.getElementById('hdr-avatar').textContent = acc.initials;
+      document.getElementById('hdr-email-short').textContent = acc.email;
+      document.getElementById('pop-avatar').textContent = acc.initials;
+      document.getElementById('pop-email').textContent = acc.email;
+      document.getElementById('pop-plan').textContent = `${acc.plan.split('•')[0].trim()} • ${acc.syncMode === 'stream' ? 'Stream (rfuse3)' : 'Mirror (inotify)'}`;
+
+      const dotColor = state.isPaused ? 'var(--yellow)' : syncing ? 'var(--accent)' : 'var(--green)';
+      const statusText = state.isPaused ? 'Paused' : syncing ? 'Syncing' : 'Synced';
+      document.getElementById('bar-status-dot').style.background = dotColor;
+      document.getElementById('bar-status-text').textContent = statusText;
+      document.getElementById('pop-sync-dot').style.background = dotColor;
+      document.getElementById('pop-sync-label').lastChild.textContent = state.isPaused ? ' Syncing paused' : syncing ? ` Syncing ${state.activeTransfers.length} files` : ' Everything is up to date';
+      document.getElementById('pop-sync-speed').textContent = syncing ? '18.4 MB/s' : '0 KB/s';
+      document.getElementById('pop-sync-bar').style.width = syncing ? `${state.activeTransfers[0].progress}%` : '100%';
+      document.getElementById('pop-sync-bar').style.background = dotColor;
+
+      document.getElementById('hdr-pause-icon').textContent = state.isPaused ? '▶' : '⏸';
+      document.getElementById('hdr-pause-label').textContent = state.isPaused ? 'Resume' : 'Pause';
+      document.getElementById('pop-pause-btn').textContent = state.isPaused ? 'Resume' : 'Pause';
+
+      const quotaLabel = `${acc.usedGb.toFixed(1)} GB / ${(acc.totalGb / 1024).toFixed(0)} TB`;
+      document.getElementById('pop-storage-text').textContent = quotaLabel;
+      document.getElementById('pop-storage-bar').style.width = `${quotaPct.toFixed(1)}%`;
+      document.getElementById('side-quota-pct').textContent = `${Math.round(quotaPct)}%`;
+      document.getElementById('side-quota-bar').style.width = `${quotaPct.toFixed(1)}%`;
+      document.getElementById('side-quota-text').textContent = `${acc.usedGb.toFixed(1)} GB of ${(acc.totalGb / 1024).toFixed(0)} TB used`;
+
+      document.getElementById('side-cache-text').textContent = `${acc.cacheUsedGb.toFixed(1)} / ${acc.cacheMaxGb} GB`;
+      document.getElementById('side-cache-bar').style.width = `${cachePct.toFixed(0)}%`;
+
+      const badge = document.getElementById('nav-notif-badge');
+      badge.textContent = totalNotifs;
+      badge.classList.toggle('hidden', totalNotifs === 0);
+
+      document.querySelectorAll('#nav-rail .nav-item').forEach(btn => {
+        const active = btn.dataset.tab === state.activeTab;
+        btn.style.background = active ? 'var(--accent-soft)' : 'transparent';
+        btn.style.color = active ? 'var(--accent)' : 'var(--fg)';
+        btn.style.border = active ? '1px solid var(--accent)' : '1px solid transparent';
+      });
+
+      document.getElementById('acct-menu-list').innerHTML = state.accounts.map((a, idx) => `
+        <button onclick="switchAccount(${idx})" class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] text-left text-xs cursor-pointer"
+                style="background: ${idx === state.activeAccountIndex ? 'var(--accent-soft)' : 'transparent'}; color: var(--fg);">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="w-6 h-6 rounded-[3px] flex items-center justify-center font-mono text-[10px] font-semibold shrink-0" style="background: var(--bg-surface); color: var(--accent);">${a.initials}</span>
+            <span class="min-w-0">
+              <span class="block font-medium truncate">${a.email}</span>
+              <span class="block text-[10px] font-mono" style="color: var(--fg-muted);">${a.plan}</span>
+            </span>
+          </span>
+          ${idx === state.activeAccountIndex ? `<span style="color: var(--accent);">●</span>` : ''}
+        </button>
+      `).join('');
+
+      document.getElementById('pop-recent-list').innerHTML = state.recentActivity.slice(0, 3).map(a => `
+        <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[3px] text-[11px]" style="background: var(--bg-elevated);">
+          <span class="truncate font-medium">${a.name}</span>
+          <span class="font-mono text-[10px] shrink-0" style="color: var(--fg-muted);">${a.time}</span>
+        </div>
+      `).join('');
+    }
+
+    function toggleQuickPopover(force) {
+      const pop = document.getElementById('quick-popover');
+      const show = typeof force === 'boolean' ? force : pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !show);
+    }
+
+    /* =========================================================================
+       VIEW RENDERERS
+       ========================================================================= */
+    function renderView() {
+      const container = document.getElementById('view-container');
+      switch (state.activeTab) {
+        case 'home': container.innerHTML = renderHomeView(); break;
+        case 'browser': container.innerHTML = renderBrowserView(); break;
+        case 'notifications': container.innerHTML = renderNotificationsView(); break;
+        case 'computer': container.innerHTML = renderComputerView(); break;
+        case 'drive-opts': container.innerHTML = renderDriveOptsView(); break;
+        case 'settings': container.innerHTML = renderSettingsView(); break;
+      }
+    }
+
+    function extBadge(ext) {
+      const map = {
+        gdoc: ['DOC', 'var(--accent)', 'var(--accent-soft)'],
+        gsheet: ['SHT', 'var(--green)', 'var(--green-soft)'],
+        gslides: ['SLD', 'var(--yellow)', 'var(--yellow-soft)'],
+        pdf: ['PDF', 'var(--red)', 'var(--red-soft)'],
+        mp4: ['VID', 'var(--cyan)', 'var(--accent-soft)'],
+        rs: ['RS', 'var(--yellow)', 'var(--yellow-soft)'],
+        png: ['IMG', 'var(--green)', 'var(--green-soft)'],
+        folder: ['DIR', 'var(--fg-muted)', 'var(--bg-surface)']
+      };
+      const [label, fg, bg] = map[ext] || [ext.slice(0, 3).toUpperCase(), 'var(--fg-muted)', 'var(--bg-surface)'];
+      return `<span class="inline-flex items-center justify-center w-8 h-5 rounded-[3px] font-mono text-[9px] font-semibold shrink-0" style="background: ${bg}; color: ${fg}; border: 1px solid ${fg};">${label}</span>`;
+    }
+
+    /* 1. HOME VIEW */
+    function renderHomeView() {
+      const syncing = !state.isPaused && state.activeTransfers.length > 0;
+      const bannerColor = state.isPaused ? 'var(--yellow)' : syncing ? 'var(--accent)' : 'var(--green)';
+      const bannerTitle = state.isPaused ? 'Syncing paused' : syncing ? `Syncing ${state.activeTransfers.length} files • 18.4 MB/s` : 'Everything is up to date';
+      const bannerSub = state.isPaused
+        ? 'Local FUSE3 cache writes are buffered safely until resumed.'
+        : syncing
+          ? 'Resumable 8 MiB chunked transfer active over HTTP/2.'
+          : `Mounted at ~/GoogleDrive/${getActiveAccount().email} • changes.list token synced`;
+
+      const transfersHtml = state.activeTransfers.length === 0 ? '' : `
+        <div class="om-elevated rounded-[5px] p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Active Transfers (${state.activeTransfers.length})</h3>
+            <span class="text-[10px] font-mono" style="color: var(--accent);">Token-Bucket Rate Limiter Ready</span>
+          </div>
+          ${state.activeTransfers.map(t => `
+            <div class="p-2.5 rounded-[4px]" style="background: var(--bg); border: 1px solid var(--border);">
+              <div class="flex items-center justify-between gap-2 text-xs mb-1.5">
+                <span class="font-medium truncate">${t.dir === 'upload' ? '↑' : '↓'} ${t.name}</span>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="px-1.5 py-0.5 rounded-[3px] font-mono text-[10px]" style="background: var(--accent-soft); color: var(--accent);">${t.chunk}</span>
+                  <span class="font-mono text-[11px]" style="color: var(--fg-muted);">${t.progress}% • ${t.speed}</span>
+                  <button onclick="cancelTransfer('${t.id}')" class="text-[11px] px-1 cursor-pointer" style="color: var(--red);" title="Cancel">✕</button>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-[2px] overflow-hidden" style="background: var(--bg-surface);">
+                <div class="h-full transition-all duration-200" style="width: ${t.progress}%; background: ${state.isPaused ? 'var(--yellow)' : 'var(--accent)'};"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      const filteredActivity = state.recentActivity.filter(a => state.activityFilter === 'all' || a.type === state.activityFilter);
+
+      return `
+        <div class="rounded-[5px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+             style="background: var(--bg-elevated); border: 1px solid ${bannerColor};">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-[4px] flex items-center justify-center shrink-0" style="background: var(--bg-surface); border: 1px solid ${bannerColor};">
+              <span class="w-2.5 h-2.5 rounded-full ${syncing ? 'pulse-dot' : ''}" style="background: ${bannerColor};"></span>
+            </div>
+            <div>
+              <h2 class="text-sm font-semibold">${bannerTitle}</h2>
+              <p class="text-xs font-mono" style="color: var(--fg-muted);">${bannerSub}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="togglePause()" class="om-btn">${state.isPaused ? 'Resume' : 'Pause'}</button>
+            <button onclick="simulateSync()" class="om-btn om-btn-accent">Force Sync Now</button>
+          </div>
+        </div>
+
+        ${transfersHtml}
+
+        <div class="om-elevated rounded-[5px] overflow-hidden">
+          <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" style="border-bottom: 1px solid var(--border);">
+            <h3 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Recent Activity</h3>
+            <div class="flex items-center gap-1">
+              ${['all', 'uploaded', 'downloaded', 'error'].map(f => `
+                <button onclick="state.activityFilter='${f}'; renderView();"
+                        class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono capitalize cursor-pointer"
+                        style="background: ${state.activityFilter === f ? 'var(--accent-soft)' : 'transparent'}; color: ${state.activityFilter === f ? 'var(--accent)' : 'var(--fg-muted)'}; border: 1px solid ${state.activityFilter === f ? 'var(--accent)' : 'transparent'};">
+                  ${f}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="divide-y" style="border-color: var(--border);">
+            ${filteredActivity.map(a => `
+              <div class="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] transition-colors group">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${extBadge(a.ext)}
+                  <div class="min-w-0">
+                    <div class="text-xs font-medium truncate">${a.name}</div>
+                    <div class="text-[10px] font-mono truncate" style="color: var(--fg-muted);">${a.path} • ${a.size}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="hidden sm:flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onclick="copyText('https://drive.google.com/file/d/${a.id}/view', 'Share link copied')" class="om-btn py-0.5 px-2 text-[10px]">Copy Link</button>
+                    <button onclick="openInFolio()" class="om-btn py-0.5 px-2 text-[10px]">Folio</button>
+                  </div>
+                  <span class="font-mono text-[10px]" style="color: ${a.type === 'error' ? 'var(--red)' : 'var(--fg-muted)'};">${a.time}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    /* 2. DRIVE BROWSER VIEW (Folio-Style + v2.1 Recursive Pin Inheritance) */
+    function renderBrowserView() {
+      const acc = getActiveAccount();
+      const roots = ['My Drive', 'Shared drives', 'Shared with me', 'Computers'];
+      const topLevel = state.driveFiles.filter(f => f.root === state.browserSubTab && !f.parentId);
+
+      const renderRow = (f, depth = 0) => {
+        const isStub = ['gdoc', 'gsheet', 'gslides'].includes(f.ext);
+        const children = f.isFolder ? state.driveFiles.filter(c => c.parentId === f.id) : [];
+        const hasChildren = children.length > 0;
+
+        let badgeLabel = f.status;
+        let stColor = 'var(--fg-muted)';
+        let stBg = 'transparent';
+        if (f.status === 'Conflict') {
+          stColor = 'var(--red)';
+          stBg = 'var(--red-soft)';
+        } else if (f.status === 'Mirrored') {
+          stColor = 'var(--green)';
+          stBg = 'var(--green-soft)';
+        } else if (f.pinMode === 'explicit') {
+          badgeLabel = 'Pinned (Explicit)';
+          stColor = 'var(--green)';
+          stBg = 'var(--green-soft)';
+        } else if (f.pinMode === 'inherited') {
+          badgeLabel = 'Pinned (Inherited)';
+          stColor = 'var(--cyan)';
+          stBg = 'var(--accent-soft)';
+        }
+
+        const remotePath = `${f.root}/${f.name}`;
+        const rowHtml = `
+          <div class="grid grid-cols-12 items-center px-3.5 py-2.5 text-xs hover:bg-[var(--bg-hover)] transition-colors">
+            <div class="col-span-5 flex items-center gap-1.5 min-w-0 pr-2" style="padding-left: ${depth * 20}px;">
+              ${hasChildren ? `
+                <button onclick="toggleFolderExpand('${f.id}')" class="w-4 h-4 flex items-center justify-center font-mono text-[11px] cursor-pointer shrink-0" style="color: var(--fg-muted);" title="Expand / Collapse">
+                  ${f.expanded ? '▾' : '▸'}
+                </button>
+              ` : `<span class="w-4 shrink-0"></span>`}
+              <div class="flex items-center gap-2 min-w-0 ${isStub ? 'cursor-pointer' : ''}" ${isStub ? `onclick="inspectStub('${f.id}')"` : ''}>
+                ${extBadge(f.ext)}
+                <span class="truncate font-medium ${isStub ? 'underline decoration-dotted' : ''}">${f.name}</span>
+              </div>
+            </div>
+            <div class="col-span-3 flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded-[3px] font-mono text-[10px]"
+                    style="background: ${stBg}; color: ${stColor}; border: 1px solid ${stColor};"
+                    title="${f.isFolder && f.pinMode === 'explicit' ? 'New cloud files added to this folder auto-download offline (pin_mode = inherited)' : ''}">
+                ${badgeLabel}
+              </span>
+            </div>
+            <div class="col-span-1 text-right font-mono text-[11px]" style="color: var(--fg-muted);">${f.size}</div>
+            <div class="col-span-3 flex items-center justify-end gap-1">
+              ${f.isFolder ? `
+                <button onclick="openHybridModalForFolder('${remotePath}')" class="om-btn py-0.5 px-1.5 text-[10px] font-mono" style="color: var(--accent); border-color: var(--accent);" title="Folio Action: Mirror This Folder Locally...">
+                  Mirror...
+                </button>
+              ` : ''}
+              <button onclick="togglePin('${f.id}')" class="om-btn py-0.5 px-1.5 text-[10px] font-mono" title="${f.isFolder ? 'Toggle Recursive Offline Pin' : 'Toggle Offline Pin'}">
+                ${f.pinned ? 'Unpin' : 'Pin'}
+              </button>
+              <button onclick="copyText('https://drive.google.com/file/d/${f.docId || f.id}/view', 'Share link copied')" class="om-btn py-0.5 px-1.5 text-[10px]" title="Copy Link">🔗</button>
+            </div>
+          </div>
+        `;
+        const childrenHtml = (hasChildren && f.expanded) ? children.map(c => renderRow(c, depth + 1)).join('') : '';
+        return rowHtml + childrenHtml;
+      };
+
+      const stubDrawer = !state.selectedStubFile ? '' : `
+        <div class="rounded-[5px] p-3.5 mt-3" style="background: var(--bg-elevated); border: 1px solid var(--accent);">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-mono font-semibold" style="color: var(--accent);">Google Workspace Stub Inspector • ${state.selectedStubFile.name}</span>
+            <div class="flex items-center gap-2">
+              <button onclick="showToast('Launching in Google Chrome (xdg-open)', 'green')" class="om-btn om-btn-accent py-0.5 text-[11px]">Open in Google Chrome</button>
+              <button onclick="state.selectedStubFile=null; renderView();" class="om-kbd cursor-pointer">✕</button>
+            </div>
+          </div>
+          <pre class="p-2.5 rounded-[4px] font-mono text-[11px] overflow-x-auto" style="background: var(--bg); border: 1px solid var(--border); color: var(--cyan);">{
+  "doc_id": "${state.selectedStubFile.docId}",
+  "email": "${acc.email}",
+  "resource_key": "",
+  "url": "${state.selectedStubFile.url}"
+}</pre>
+        </div>
+      `;
+
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            ${roots.map(r => `
+              <button onclick="state.browserSubTab='${r}'; state.selectedStubFile=null; renderView();"
+                      class="px-2.5 py-1 rounded-[4px] text-xs font-mono cursor-pointer"
+                      style="background: ${state.browserSubTab === r ? 'var(--accent-soft)' : 'var(--bg-elevated)'}; color: ${state.browserSubTab === r ? 'var(--accent)' : 'var(--fg-muted)'}; border: 1px solid ${state.browserSubTab === r ? 'var(--accent)' : 'var(--border)'};">
+                ${r}
+              </button>
+            `).join('')}
+          </div>
+          <span class="text-[11px] font-mono" style="color: var(--fg-muted);">~/GoogleDrive/${acc.email}/${state.browserSubTab}</span>
+        </div>
+
+        <div class="om-elevated rounded-[5px] overflow-hidden">
+          <div class="grid grid-cols-12 px-3.5 py-2 text-[10px] font-mono uppercase tracking-wider" style="border-bottom: 1px solid var(--border); color: var(--fg-muted);">
+            <div class="col-span-5">Name</div>
+            <div class="col-span-3">Sync & Pin State</div>
+            <div class="col-span-1 text-right">Size</div>
+            <div class="col-span-3 text-right">Folio Actions</div>
+          </div>
+          <div class="divide-y" style="border-color: var(--border);">
+            ${topLevel.map(f => renderRow(f, 0)).join('')}
+          </div>
+        </div>
+        <div class="text-[10px] font-mono flex items-center justify-between px-1" style="color: var(--fg-muted);">
+          <span>Tip: Pinning a folder sets <span style="color: var(--green);">Pinned (Explicit)</span> and propagates <span style="color: var(--cyan);">Pinned (Inherited)</span> to children & new cloud uploads.</span>
+        </div>
+        ${stubDrawer}
+      `;
+    }
+
+    function toggleFolderExpand(id) {
+      const f = state.driveFiles.find(x => x.id === id);
+      if (f) {
+        f.expanded = !f.expanded;
+        renderView();
+      }
+    }
+
+    function inspectStub(id) {
+      state.selectedStubFile = state.driveFiles.find(f => f.id === id) || null;
+      renderView();
+    }
+
+    function togglePin(id) {
+      const f = state.driveFiles.find(x => x.id === id);
+      if (!f) return;
+      const acc = getActiveAccount();
+
+      if (f.isFolder) {
+        const children = state.driveFiles.filter(c => c.parentId === f.id);
+        if (!f.pinned) {
+          f.pinned = true;
+          f.pinMode = 'explicit';
+          f.status = 'Offline pinned';
+          children.forEach(c => {
+            if (c.pinMode !== 'explicit') {
+              c.pinned = true;
+              c.pinMode = 'inherited';
+              c.status = 'Offline pinned';
+            }
+          });
+          const delta = f.sizeGb || 0.2;
+          acc.cachePinnedGb = +(acc.cachePinnedGb + delta).toFixed(2);
+          acc.cacheUsedGb = Math.max(acc.cachePinnedGb, +(acc.cacheUsedGb + delta).toFixed(2));
+          showToast(`Pinned folder recursively: ${f.name} (new cloud files auto-download)`, 'green');
+        } else {
+          f.pinned = false;
+          f.pinMode = 'none';
+          f.status = 'Online-only';
+          let preserved = 0;
+          children.forEach(c => {
+            if (c.pinMode === 'inherited') {
+              c.pinned = false;
+              c.pinMode = 'none';
+              c.status = 'Online-only';
+            } else if (c.pinMode === 'explicit') {
+              preserved++;
+            }
+          });
+          const delta = f.sizeGb || 0.2;
+          acc.cachePinnedGb = Math.max(0.2, +(acc.cachePinnedGb - delta).toFixed(2));
+          acc.cacheUsedGb = Math.max(acc.cachePinnedGb, +(acc.cacheUsedGb - delta).toFixed(2));
+          showToast(preserved > 0 ? `Unpinned ${f.name} (${preserved} explicit child preserved)` : `Unpinned folder: ${f.name}`, 'accent');
+        }
+      } else {
+        if (f.pinned && f.pinMode === 'inherited') {
+          f.pinned = false;
+          f.pinMode = 'none';
+          f.status = 'Online-only';
+        } else {
+          f.pinned = !f.pinned;
+          f.pinMode = f.pinned ? 'explicit' : 'none';
+          f.status = f.pinned ? 'Offline pinned' : 'Online-only';
+        }
+        const delta = f.sizeGb || 0.05;
+        acc.cachePinnedGb = Math.max(0.2, +(acc.cachePinnedGb + (f.pinned ? delta : -delta)).toFixed(2));
+        acc.cacheUsedGb = Math.max(acc.cachePinnedGb, +(acc.cacheUsedGb + (f.pinned ? delta : -delta)).toFixed(2));
+        showToast(f.pinned ? `Pinned offline (Explicit): ${f.name}` : `Freed local cache: ${f.name}`, f.pinned ? 'green' : 'accent');
+      }
+
+      syncHeaderAndSidebar();
+      renderView();
+    }
+
+    /* 3. NOTIFICATIONS & CONFLICT RESOLVER */
+    function renderNotificationsView() {
+      return `
+        <div class="space-y-4">
+          <div class="space-y-3">
+            <h2 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Sync Conflicts (${state.conflicts.length})</h2>
+            ${state.conflicts.length === 0 ? `
+              <div class="om-elevated rounded-[5px] p-4 text-xs font-mono" style="color: var(--green);">✓ Zero unresolved conflicts. Three-way sync state is clean.</div>
+            ` : state.conflicts.map(c => `
+              <div class="rounded-[5px] p-4 space-y-3" style="background: var(--bg-elevated); border: 1px solid var(--red);">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded-[3px] font-mono text-[10px] font-semibold" style="background: var(--red-soft); color: var(--red);">${c.type}</span>
+                    <span class="text-xs font-semibold font-mono">${c.file}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button onclick="resolveConflict('${c.id}', 'keep_local')" class="om-btn py-1 px-2 text-[10px] font-mono">Keep Local</button>
+                    <button onclick="resolveConflict('${c.id}', 'keep_remote')" class="om-btn py-1 px-2 text-[10px] font-mono">Keep Remote</button>
+                    <button onclick="resolveConflict('${c.id}', 'keep_both')" class="om-btn om-btn-accent py-1 px-2 text-[10px] font-mono">Keep Both</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] font-mono">
+                  <div class="p-2.5 rounded-[4px]" style="background: var(--bg); border: 1px solid var(--border);">
+                    <div class="text-[10px] uppercase mb-1" style="color: var(--accent);">Local Version</div>
+                    <div>Modified: ${c.localTime}</div>
+                    <div style="color: var(--fg-muted);">Size: ${c.localSize} • MD5: ${c.localMd5}</div>
+                  </div>
+                  <div class="p-2.5 rounded-[4px]" style="background: var(--bg); border: 1px solid var(--border);">
+                    <div class="text-[10px] uppercase mb-1" style="color: var(--yellow);">Remote Version</div>
+                    <div>Modified: ${c.remoteTime}</div>
+                    <div style="color: var(--fg-muted);">Size: ${c.remoteSize} • MD5: ${c.remoteMd5}</div>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="space-y-3">
+            <h2 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Removable Media Prompts (UDisks2) (${state.usbPrompts.length})</h2>
+            ${state.usbPrompts.length === 0 ? `
+              <div class="om-elevated rounded-[5px] p-4 text-xs font-mono" style="color: var(--fg-muted);">No new removable drives awaiting backup confirmation.</div>
+            ` : state.usbPrompts.map(u => `
+              <div class="rounded-[5px] p-4 flex flex-wrap items-center justify-between gap-3" style="background: var(--bg-elevated); border: 1px solid var(--accent);">
+                <div>
+                  <div class="text-xs font-semibold">${u.name}</div>
+                  <div class="text-[10px] font-mono" style="color: var(--fg-muted);">${u.mount} • UUID ${u.uuid}</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="handleUsbPrompt('${u.id}', 'ignore')" class="om-btn py-1 px-2.5 text-[11px]">Ignore Device</button>
+                  <button onclick="handleUsbPrompt('${u.id}', 'backup')" class="om-btn om-btn-accent py-1 px-2.5 text-[11px]">Back Up to Computers</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function resolveConflict(id, resolution) {
+      const c = state.conflicts.find(x => x.id === id);
+      state.conflicts = state.conflicts.filter(x => x.id !== id);
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(`Resolved ${c ? c.file : 'conflict'} → ${resolution}`, 'green');
+    }
+
+    function handleUsbPrompt(id, action) {
+      const u = state.usbPrompts.find(x => x.id === id);
+      state.usbPrompts = state.usbPrompts.filter(x => x.id !== id);
+      if (u && action === 'backup') {
+        state.usbBackups.push({ id: 'ub-' + Date.now(), name: u.name, uuid: u.uuid, mount: u.mount, enabled: true });
+        showToast(`Added USB backup: ${u.name}`, 'green');
+      } else if (u) {
+        state.ignoredUsb.push({ id: 'iu-' + Date.now(), name: u.name, uuid: u.uuid });
+        showToast(`Ignored USB device: ${u.name}`, 'yellow');
+      }
+      syncHeaderAndSidebar();
+      renderView();
+    }
+
+    /* 4. MY COMPUTER VIEW (LOCAL BACKUP ROOTS & UDISKS2 USB BACKUPS) */
+    function renderComputerView() {
+      return `
+        <div class="space-y-4">
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-xs font-semibold">Folders from this Omarchy Workstation</h2>
+                <p class="text-[11px]" style="color: var(--fg-muted);">Synced under <code class="font-mono">Computers/omarchy-workstation</code> via inotify three-way sync.</p>
+              </div>
+              <button onclick="openModal('add-folder-modal')" class="om-btn om-btn-accent py-1 px-2.5 text-[11px] font-mono">+ Add Folder</button>
+            </div>
+            <div class="space-y-2">
+              ${state.localFolders.map(lf => `
+                <div class="p-2.5 rounded-[4px] flex flex-wrap items-center justify-between gap-2" style="background: var(--bg); border: 1px solid var(--border);">
+                  <div class="min-w-0">
+                    <div class="text-xs font-mono font-semibold truncate">${lf.path}</div>
+                    <div class="text-[10px] font-mono" style="color: var(--fg-muted);">${lf.mode} • ${lf.files.toLocaleString()} files</div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <div onclick="toggleLocalFolder('${lf.id}')" class="om-switch ${lf.enabled ? 'on' : ''}"></div>
+                    <button onclick="removeLocalFolder('${lf.id}')" class="om-btn om-btn-danger py-1 px-2 text-[10px]" title="Stop syncing">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div>
+              <h3 class="text-xs font-semibold">USB Devices & External Drives (UDisks2)</h3>
+              <p class="text-[11px]" style="color: var(--fg-muted);">Automatically resumes backup when matching <code class="font-mono">device_uuid</code> mounts.</p>
+            </div>
+            <div class="space-y-2">
+              ${state.usbBackups.map(ub => `
+                <div class="p-2.5 rounded-[4px] flex items-center justify-between gap-2" style="background: var(--bg); border: 1px solid var(--border);">
+                  <div>
+                    <div class="text-xs font-medium">${ub.name}</div>
+                    <div class="text-[10px] font-mono" style="color: var(--fg-muted);">${ub.mount} • UUID ${ub.uuid}</div>
+                  </div>
+                  <div onclick="toggleUsbBackup('${ub.id}')" class="om-switch ${ub.enabled ? 'on' : ''}"></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="om-elevated rounded-[5px] p-4 space-y-2.5">
+            <h3 class="text-xs font-semibold">Ignored USB Devices</h3>
+            ${state.ignoredUsb.length === 0 ? `
+              <div class="text-xs font-mono" style="color: var(--fg-muted);">No ignored devices.</div>
+            ` : state.ignoredUsb.map(iu => `
+              <div class="p-2 rounded-[4px] flex items-center justify-between text-xs" style="background: var(--bg); border: 1px solid var(--border);">
+                <span class="font-mono">${iu.name} <span style="color: var(--fg-muted);">(${iu.uuid})</span></span>
+                <button onclick="restoreIgnoredUsb('${iu.id}')" class="om-btn py-0.5 px-2 text-[10px] font-mono">Restore</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function confirmAddLocalFolder() {
+      const path = document.getElementById('new-folder-path').value.trim();
+      const mode = document.getElementById('new-folder-mode').value;
+      if (!path) return;
+      state.localFolders.push({ id: 'lf-' + Date.now(), path, mode, enabled: true, files: Math.floor(Math.random() * 200 + 12) });
+      closeModal('add-folder-modal');
+      renderView();
+      showToast(`Added local sync root: ${path}`, 'green');
+    }
+
+    function toggleLocalFolder(id) {
+      const lf = state.localFolders.find(x => x.id === id);
+      if (lf) lf.enabled = !lf.enabled;
+      renderView();
+    }
+
+    function removeLocalFolder(id) {
+      state.localFolders = state.localFolders.filter(x => x.id !== id);
+      renderView();
+      showToast('Removed local folder root (local files kept)', 'yellow');
+    }
+
+    function toggleUsbBackup(id) {
+      const ub = state.usbBackups.find(x => x.id === id);
+      if (ub) ub.enabled = !ub.enabled;
+      renderView();
+    }
+
+    function restoreIgnoredUsb(id) {
+      const iu = state.ignoredUsb.find(x => x.id === id);
+      state.ignoredUsb = state.ignoredUsb.filter(x => x.id !== id);
+      if (iu) {
+        state.usbPrompts.push({ id: 'usb-' + Date.now(), name: iu.name, mount: '/run/media/alex/USB', uuid: iu.uuid });
+      }
+      syncHeaderAndSidebar();
+      renderView();
+      showToast('Restored USB device to prompts', 'accent');
+    }
+    /* 5. GOOGLE DRIVE (STREAM VS MIRROR, SELECTIVE TREE, HYBRID MAPPINGS, SHARED DRIVES, CACHE) */
+    function getNodeCheckState(node) {
+      if (!node.children || node.children.length === 0) {
+        return node.checked ? 'checked' : 'unchecked';
+      }
+      const states = node.children.map(getNodeCheckState);
+      if (states.every(s => s === 'checked')) return 'checked';
+      if (states.every(s => s === 'unchecked')) return 'unchecked';
+      return 'indeterminate';
+    }
+
+    function setNodeCheckedRecursive(node, val) {
+      node.checked = val;
+      if (node.children) node.children.forEach(c => setNodeCheckedRecursive(c, val));
+    }
+
+    function findTreeNode(nodes, id) {
+      for (const n of nodes) {
+        if (n.id === id) return n;
+        if (n.children) {
+          const found = findTreeNode(n.children, id);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+
+    function computeSelectiveStats() {
+      let selectedCount = 0;
+      let totalCount = 0;
+      let selectedGb = 0;
+      let totalGb = 0;
+      function walk(nodes) {
+        for (const n of nodes) {
+          if (n.children && n.children.length > 0) {
+            walk(n.children);
+          } else {
+            totalCount++;
+            totalGb += n.sizeGb || 0;
+            if (n.checked) {
+              selectedCount++;
+              selectedGb += n.sizeGb || 0;
+            }
+          }
+        }
+      }
+      walk(state.selectiveTree);
+      return { selectedCount, totalCount, selectedGb, totalGb, savedGb: Math.max(0, totalGb - selectedGb) };
+    }
+
+    function renderSelectiveTreeNodes(nodes, depth = 0) {
+      return nodes.map(node => {
+        const hasChildren = node.children && node.children.length > 0;
+        const chkState = getNodeCheckState(node);
+        const boxStyle = chkState === 'unchecked'
+          ? 'background: var(--bg); border: 1px solid var(--border); color: transparent;'
+          : 'background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent);';
+        const symbol = chkState === 'checked' ? '✓' : chkState === 'indeterminate' ? '—' : '';
+        const sizeText = node.sizeGb != null ? (node.sizeGb < 1 ? `${Math.round(node.sizeGb * 1024)} MB` : `${node.sizeGb.toFixed(1)} GB`) : '';
+        const filesText = node.files != null ? `${node.files.toLocaleString()} files` : '';
+
+        return `
+          <div>
+            <div class="flex items-center justify-between py-1.5 px-2 rounded-[4px] hover:bg-[var(--bg-hover)] text-xs" style="padding-left: ${depth * 18 + 8}px;">
+              <div class="flex items-center gap-2 min-w-0">
+                ${hasChildren ? `
+                  <button onclick="toggleTreeNodeExpand('${node.id}')" class="w-4 h-4 flex items-center justify-center font-mono text-[11px] cursor-pointer shrink-0" style="color: var(--fg-muted);">
+                    ${node.expanded ? '▾' : '▸'}
+                  </button>
+                ` : `<span class="w-4 shrink-0"></span>`}
+                <button onclick="toggleTreeNodeCheck('${node.id}')" class="w-3.5 h-3.5 rounded-[3px] flex items-center justify-center font-mono text-[10px] font-bold cursor-pointer shrink-0" style="${boxStyle}">
+                  ${symbol}
+                </button>
+                <span class="${depth === 0 ? 'font-mono font-semibold' : 'font-medium'} truncate">${node.name}</span>
+              </div>
+              <div class="flex items-center gap-3 shrink-0 font-mono text-[10px]" style="color: var(--fg-muted);">
+                ${filesText ? `<span class="hidden sm:inline">${filesText}</span>` : ''}
+                ${sizeText ? `<span class="w-16 text-right" style="color: ${chkState === 'unchecked' ? 'var(--fg-muted)' : 'var(--fg)'};">${sizeText}</span>` : ''}
+              </div>
+            </div>
+            ${hasChildren && node.expanded ? renderSelectiveTreeNodes(node.children, depth + 1) : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleTreeNodeExpand(id) {
+      const node = findTreeNode(state.selectiveTree, id);
+      if (node) { node.expanded = !node.expanded; renderView(); }
+    }
+
+    function toggleTreeNodeCheck(id) {
+      const node = findTreeNode(state.selectiveTree, id);
+      if (!node) return;
+      const current = getNodeCheckState(node);
+      setNodeCheckedRecursive(node, current !== 'checked');
+      renderView();
+    }
+
+    function setTreePreset(preset) {
+      const minimalIds = new Set(['st-eng-1', 'st-eng-2', 'st-specs', 'st-sd-eng-1', 'st-sd-des-1']);
+      function walk(nodes) {
+        for (const n of nodes) {
+          if (n.children && n.children.length > 0) {
+            walk(n.children);
+          } else {
+            n.checked = preset === 'all' ? true : minimalIds.has(n.id);
+          }
+        }
+      }
+      walk(state.selectiveTree);
+      renderView();
+      showToast(preset === 'all' ? 'Selected all Drive folders' : 'Applied Minimal Code & Specs preset', 'accent');
+    }
+
+    function applySelectiveFilters() {
+      const stats = computeSelectiveStats();
+      state.appliedMirrorGb = +stats.selectedGb.toFixed(2);
+      state.appliedFilterRulesCount = stats.totalCount - stats.selectedCount;
+      renderView();
+      showToast(`org.gdrive.Daemon1.SetSelectiveSyncRules applied (${stats.selectedGb.toFixed(1)} GB local; excluded folders moved to XDG Trash)`, 'green');
+    }
+
+    function renderDriveOptsView() {
+      const acc = getActiveAccount();
+      const stats = computeSelectiveStats();
+      return `
+        <div class="space-y-4">
+          <h2 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">My Drive Syncing Options</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div onclick="setSyncMode('stream')" class="rounded-[5px] p-4 cursor-pointer transition-colors"
+                 style="background: var(--bg-elevated); border: 1px solid ${acc.syncMode === 'stream' ? 'var(--accent)' : 'var(--border)'};">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-semibold">Stream files (rfuse3 • Recommended)</span>
+                <span class="w-3.5 h-3.5 rounded-full border flex items-center justify-center" style="border-color: var(--accent);">
+                  ${acc.syncMode === 'stream' ? `<span class="w-2 h-2 rounded-full" style="background: var(--accent);"></span>` : ''}
+                </span>
+              </div>
+              <p class="text-[11px] mb-2" style="color: var(--fg-muted);">Store all files in the cloud and stream 4 MiB chunks on demand. Pin files or folders for offline access.</p>
+              <div class="text-[10px] font-mono" style="color: var(--cyan);">Mount: ~/GoogleDrive/${acc.email} • Disk: ${acc.cacheUsedGb.toFixed(1)} GB</div>
+            </div>
+
+            <div onclick="setSyncMode('mirror')" class="rounded-[5px] p-4 cursor-pointer transition-colors"
+                 style="background: var(--bg-elevated); border: 1px solid ${acc.syncMode === 'mirror' ? 'var(--accent)' : 'var(--border)'};">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-semibold">Mirror files (Selective Local Copy)</span>
+                <span class="w-3.5 h-3.5 rounded-full border flex items-center justify-center" style="border-color: var(--accent);">
+                  ${acc.syncMode === 'mirror' ? `<span class="w-2 h-2 rounded-full" style="background: var(--accent);"></span>` : ''}
+                </span>
+              </div>
+              <p class="text-[11px] mb-2" style="color: var(--fg-muted);">Keep a bidirectional local copy of selected My Drive & Shared drives folders via inotify three-way sync.</p>
+              <div class="text-[10px] font-mono" style="color: var(--yellow);">Path: ~/GoogleDrive/${acc.email} • Disk: ${state.appliedMirrorGb.toFixed(1)} GB (filtered)</div>
+            </div>
+          </div>
+
+          <!-- v2.1 Selective Subfolder Mirroring (sync_filters) -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-xs font-semibold">Selective Subfolder Mirroring (<code class="font-mono">sync_filters</code>)</h3>
+                  <span class="px-1.5 py-0.5 rounded-[3px] font-mono text-[9px]"
+                        style="background: ${acc.syncMode === 'mirror' ? 'var(--green-soft)' : 'var(--yellow-soft)'}; color: ${acc.syncMode === 'mirror' ? 'var(--green)' : 'var(--yellow)'};">
+                    ${acc.syncMode === 'mirror' ? 'Active in Mirror Mode' : 'Applies in Mirror Mode — preview rules'}
+                  </span>
+                </div>
+                <p class="text-[11px] mt-0.5" style="color: var(--fg-muted);">
+                  <span class="font-mono" style="color: var(--fg);">${stats.selectedCount}/${stats.totalCount} folders</span> •
+                  Estimated Local Disk: <span class="font-mono" style="color: var(--accent);">${stats.selectedGb.toFixed(1)} GB selected</span>
+                  <span class="font-mono" style="color: var(--green);">(saving ${stats.savedGb.toFixed(1)} GB vs. full mirror)</span>
+                </p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button onclick="setTreePreset('all')" class="om-btn py-1 px-2 text-[10px] font-mono">Select All</button>
+                <button onclick="setTreePreset('minimal')" class="om-btn py-1 px-2 text-[10px] font-mono">Minimal Preset</button>
+                <button onclick="applySelectiveFilters()" class="om-btn om-btn-accent py-1 px-2.5 text-[10px] font-mono">Apply Filter Rules</button>
+              </div>
+            </div>
+            <div class="p-2 rounded-[4px] max-h-[240px] overflow-y-auto" style="background: var(--bg); border: 1px solid var(--border);">
+              ${renderSelectiveTreeNodes(state.selectiveTree, 0)}
+            </div>
+          </div>
+
+          <!-- v2.1 Hybrid Folder Mappings (1-to-1 Native Mirrors) -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-semibold">Hybrid Folder Mappings (1-to-1 Native Mirrors)</h3>
+                <p class="text-[11px]" style="color: var(--fg-muted);">Stay in Stream mode (<code class="font-mono">rfuse3</code>) while mirroring high-priority Drive folders directly to native local paths with zero FUSE overhead.</p>
+              </div>
+              <button onclick="openHybridModal()" class="om-btn om-btn-accent py-1 px-2.5 text-[11px] font-mono">+ Add Hybrid Mapping</button>
+            </div>
+            <div class="space-y-2">
+              ${state.hybridMappings.length === 0 ? `
+                <div class="p-3 rounded-[4px] text-xs font-mono text-center" style="background: var(--bg); border: 1px solid var(--border); color: var(--fg-muted);">
+                  No hybrid folder mappings configured. Click "+ Add Hybrid Mapping" or "Mirror..." in Drive Browser.
+                </div>
+              ` : state.hybridMappings.map(m => `
+                <div class="p-2.5 rounded-[4px] flex flex-wrap items-center justify-between gap-2.5" style="background: var(--bg); border: 1px solid var(--border);">
+                  <div class="min-w-0">
+                    <div class="text-xs font-mono font-semibold truncate">
+                      <span style="color: var(--accent);">${m.remote}</span>
+                      <span style="color: var(--fg-muted);"> ↔ </span>
+                      <span>${m.local}</span>
+                    </div>
+                    <div class="text-[10px] font-mono" style="color: var(--fg-muted);">
+                      ${m.files} files • ${m.enabled ? '<span style="color: var(--green);">inotify active</span>' : 'paused'} • root_type = hybrid_folder_mirror
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <select onchange="updateHybridDirection('${m.id}', this.value)" class="om-input text-[10px] font-mono py-1">
+                      <option value="Bidirectional" ${m.direction === 'Bidirectional' ? 'selected' : ''}>Bidirectional</option>
+                      <option value="Upload-Only" ${m.direction === 'Upload-Only' ? 'selected' : ''}>Upload-Only</option>
+                    </select>
+                    <div onclick="toggleHybridMapping('${m.id}')" class="om-switch ${m.enabled ? 'on' : ''}"></div>
+                    <button onclick="showToast('org.freedesktop.FileManager1 → Folio ${m.local}', 'accent')" class="om-btn py-1 px-2 text-[10px] font-mono">Folio</button>
+                    <button onclick="removeHybridMapping('${m.id}')" class="om-btn om-btn-danger py-1 px-2 text-[10px]" title="Remove mapping (keeps local files)">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Manage Shared Drives -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-semibold">Manage Shared Drives</h3>
+                <p class="text-[11px]" style="color: var(--fg-muted);">Select which Shared Drives appear in Folio & sync change tokens.</p>
+              </div>
+              <div onclick="state.sharedDrivesEnabled=!state.sharedDrivesEnabled; renderView();" class="om-switch ${state.sharedDrivesEnabled ? 'on' : ''}"></div>
+            </div>
+            <div class="divide-y ${state.sharedDrivesEnabled ? '' : 'opacity-40 pointer-events-none'}" style="border-color: var(--border);">
+              ${state.sharedDrives.map(sd => `
+                <div class="py-2 flex items-center justify-between text-xs">
+                  <div>
+                    <div class="font-medium">${sd.name}</div>
+                    <div class="text-[10px] font-mono" style="color: var(--fg-muted);">${sd.items.toLocaleString()} items • ${sd.size}</div>
+                  </div>
+                  <div onclick="toggleSharedDrive('${sd.id}')" class="om-switch ${sd.enabled ? 'on' : ''}"></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Local Sparse Cache -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-semibold">Local Sparse Disk Cache</h3>
+                <div class="text-[10px] font-mono" style="color: var(--fg-muted);">~/.cache/gdrive-omarchy/${acc.id} • Pinned: ${acc.cachePinnedGb.toFixed(1)} GB</div>
+              </div>
+              <button onclick="purgeCleanCache()" class="om-btn text-[11px]">Purge Clean Cache</button>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] font-mono mb-1">
+                <span>Used: ${acc.cacheUsedGb.toFixed(1)} GB</span>
+                <span>Max Cap: ${acc.cacheMaxGb} GB</span>
+              </div>
+              <input type="range" min="2" max="64" step="2" value="${acc.cacheMaxGb}"
+                     oninput="updateCacheCap(this.value)" class="om-range" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function setSyncMode(mode) {
+      getActiveAccount().syncMode = mode;
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(`Mode switched → ${mode === 'stream' ? 'Stream files (rfuse3)' : 'Mirror files'}`, 'accent');
+    }
+
+    function toggleSharedDrive(id) {
+      const sd = state.sharedDrives.find(x => x.id === id);
+      if (sd) sd.enabled = !sd.enabled;
+      renderView();
+    }
+
+    function updateCacheCap(val) {
+      getActiveAccount().cacheMaxGb = Number(val);
+      syncHeaderAndSidebar();
+      renderView();
+    }
+
+    function purgeCleanCache() {
+      const acc = getActiveAccount();
+      const freed = +(acc.cacheUsedGb - acc.cachePinnedGb).toFixed(2);
+      acc.cacheUsedGb = acc.cachePinnedGb;
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(freed > 0 ? `Purged ${freed} GB clean cache (pinned files preserved)` : 'No clean cache blocks to purge', 'green');
+    }
+
+    function openHybridModal(prefillRemote) {
+      const sel = document.getElementById('hybrid-remote-select');
+      if (prefillRemote) {
+        if (!Array.from(sel.options).some(o => o.value === prefillRemote)) {
+          const opt = document.createElement('option');
+          opt.value = prefillRemote;
+          opt.textContent = prefillRemote;
+          sel.appendChild(opt);
+        }
+        sel.value = prefillRemote;
+      }
+      suggestHybridLocalDir();
+      openModal('hybrid-mapping-modal');
+    }
+
+    function openHybridModalForFolder(remotePath) {
+      openHybridModal(remotePath);
+    }
+
+    function suggestHybridLocalDir() {
+      const remote = document.getElementById('hybrid-remote-select').value;
+      const slug = remote.split('/').pop().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      document.getElementById('hybrid-local-input').value = `~/Workspace/${slug}`;
+    }
+
+    function confirmAddHybridMapping() {
+      const remote = document.getElementById('hybrid-remote-select').value;
+      const local = document.getElementById('hybrid-local-input').value.trim();
+      const direction = document.getElementById('hybrid-dir-select').value;
+      if (!local) return;
+      state.hybridMappings.push({
+        id: 'hm-' + Date.now(),
+        remote,
+        local,
+        direction,
+        enabled: true,
+        files: Math.floor(Math.random() * 140 + 24)
+      });
+      closeModal('hybrid-mapping-modal');
+      if (state.activeTab === 'drive-opts') renderView();
+      showToast(`Created hybrid mapping: ${remote} ↔ ${local}`, 'green');
+    }
+
+    function updateHybridDirection(id, dir) {
+      const m = state.hybridMappings.find(x => x.id === id);
+      if (m) m.direction = dir;
+      showToast(`Updated hybrid direction → ${dir}`, 'accent');
+    }
+
+    function toggleHybridMapping(id) {
+      const m = state.hybridMappings.find(x => x.id === id);
+      if (m) m.enabled = !m.enabled;
+      renderView();
+    }
+
+    function removeHybridMapping(id) {
+      const m = state.hybridMappings.find(x => x.id === id);
+      state.hybridMappings = state.hybridMappings.filter(x => x.id !== id);
+      renderView();
+      showToast(`Removed mapping for ${m ? m.remote : 'folder'} (local files kept safely)`, 'yellow');
+    }
+
+    /* 6. SETTINGS VIEW */
+    function renderSettingsView() {
+      const s = state.settings;
+      return `
+        <div class="space-y-4">
+          <!-- Bandwidth Limits -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <h3 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Bandwidth Limits (Token Bucket)</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-[4px]" style="background: var(--bg); border: 1px solid var(--border);">
+                <div class="flex items-center gap-2">
+                  <div onclick="state.settings.limitUpload=!state.settings.limitUpload; renderView();" class="om-switch ${s.limitUpload ? 'on' : ''}"></div>
+                  <span class="text-xs">Upload KB/s</span>
+                </div>
+                <input type="number" value="${s.uploadKbps}" ${s.limitUpload ? '' : 'disabled'} onchange="state.settings.uploadKbps=this.value" class="om-input w-24 font-mono text-right" />
+              </div>
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-[4px]" style="background: var(--bg); border: 1px solid var(--border);">
+                <div class="flex items-center gap-2">
+                  <div onclick="state.settings.limitDownload=!state.settings.limitDownload; renderView();" class="om-switch ${s.limitDownload ? 'on' : ''}"></div>
+                  <span class="text-xs">Download KB/s</span>
+                </div>
+                <input type="number" value="${s.downloadKbps}" ${s.limitDownload ? '' : 'disabled'} onchange="state.settings.downloadKbps=this.value" class="om-input w-24 font-mono text-right" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop & Daemon -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-2.5">
+            <h3 class="text-xs font-mono uppercase tracking-wider mb-1" style="color: var(--fg-muted);">Desktop, Folio & Daemon</h3>
+            ${[
+              ['autostart', 'Launch gdrive-daemon on login (systemd --user)'],
+              ['promptUsb', 'Prompt to back up newly plugged-in USB devices (UDisks2)'],
+              ['diffUploads', 'Differential resumable uploads for large files (8 MiB chunks)'],
+              ['ignoreRaw', 'Ignore RAW photos & temporary screenshot files'],
+              ['folioThumbnails', 'Sync Folio Quick Look thumbnails via byte-range streaming']
+            ].map(([key, label]) => `
+              <div class="flex items-center justify-between py-1 text-xs">
+                <span>${label}</span>
+                <div onclick="state.settings['${key}']=!state.settings['${key}']; renderView();" class="om-switch ${s[key] ? 'on' : ''}"></div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Security & OAuth2 -->
+          <div class="om-elevated rounded-[5px] p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-mono uppercase tracking-wider" style="color: var(--fg-muted);">Security, Secret Service & OAuth2</h3>
+              <span class="px-2 py-0.5 rounded-[3px] font-mono text-[10px]" style="background: var(--green-soft); color: var(--green);">oo7 Keyring: Connected • Unlocked</span>
+            </div>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <button onclick="state.settings.oauthMode='managed'; renderView();" class="om-btn ${s.oauthMode === 'managed' ? 'om-btn-accent' : ''}">Managed Verified Client</button>
+              <button onclick="state.settings.oauthMode='byoc'; renderView();" class="om-btn ${s.oauthMode === 'byoc' ? 'om-btn-accent' : ''}">Bring Your Own OAuth (BYOC)</button>
+            </div>
+            ${s.oauthMode === 'byoc' ? `
+              <div>
+                <label class="block text-[10px] font-mono mb-1" style="color: var(--fg-muted);">Google Cloud Desktop Client ID</label>
+                <input type="text" value="${s.byocClientId}" onchange="state.settings.byocClientId=this.value" class="om-input w-full font-mono" />
+              </div>
+            ` : ''}
+            <div class="pt-2 flex items-center justify-between" style="border-top: 1px solid var(--border);">
+              <span class="text-xs" style="color: var(--fg-muted);">Export structured tracing logs (tokens automatically redacted)</span>
+              <button onclick="openLogsModal()" class="om-btn font-mono text-[11px]">Export Diagnostic Logs</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       MODALS: SEARCH, OAUTH, LOGS
+       ========================================================================= */
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function openSearchModal() {
+      openModal('search-modal');
+      const input = document.getElementById('search-input');
+      input.value = '';
+      state.searchSelectedIndex = 0;
+      setSearchFilter('all');
+      setTimeout(() => input.focus(), 20);
+    }
+
+    function setSearchFilter(f) {
+      state.searchFilter = f;
+      state.searchSelectedIndex = 0;
+      document.querySelectorAll('.sfilter-chip').forEach(btn => {
+        const active = btn.dataset.sfilter === f;
+        btn.style.background = active ? 'var(--accent-soft)' : 'transparent';
+        btn.style.color = active ? 'var(--accent)' : 'var(--fg-muted)';
+        btn.style.border = active ? '1px solid var(--accent)' : '1px solid var(--border)';
+      });
+      renderSearchResults();
+    }
+
+    function getFilteredSearchFiles() {
+      const q = (document.getElementById('search-input').value || '').toLowerCase();
+      return state.driveFiles.filter(f => {
+        if (q && !f.name.toLowerCase().includes(q) && !f.root.toLowerCase().includes(q)) return false;
+        if (state.searchFilter === 'docs') return ['gdoc', 'gsheet', 'gslides'].includes(f.ext);
+        if (state.searchFilter === 'pinned') return f.pinned;
+        if (state.searchFilter === 'media') return ['mp4', 'png'].includes(f.ext);
+        if (state.searchFilter === 'folders') return f.isFolder;
+        return true;
+      });
+    }
+
+    function renderSearchResults() {
+      const list = getFilteredSearchFiles();
+      const box = document.getElementById('search-results');
+      if (list.length === 0) {
+        box.innerHTML = `<div class="p-6 text-center text-xs font-mono" style="color: var(--fg-muted);">No matching files in SQLite WAL index.</div>`;
+        return;
+      }
+      if (state.searchSelectedIndex >= list.length) state.searchSelectedIndex = 0;
+      box.innerHTML = list.map((f, idx) => `
+        <div onclick="selectSearchItem('${f.id}')" class="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+             style="background: ${idx === state.searchSelectedIndex ? 'var(--accent-soft)' : 'transparent'};">
+          <div class="flex items-center gap-2.5 min-w-0">
+            ${extBadge(f.ext)}
+            <div class="min-w-0">
+              <div class="text-xs font-medium truncate">${f.name}</div>
+              <div class="text-[10px] font-mono" style="color: var(--fg-muted);">${f.root} • ${f.status} • ${f.size}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="event.stopPropagation(); togglePin('${f.id}'); renderSearchResults();" class="om-btn py-0.5 px-2 text-[10px] font-mono">${f.pinned ? 'Unpin' : 'Pin'}</button>
+            <button onclick="event.stopPropagation(); copyText('https://drive.google.com/file/d/${f.docId || f.id}/view', 'Link copied')" class="om-btn py-0.5 px-2 text-[10px]">Link</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function selectSearchItem(id) {
+      const f = state.driveFiles.find(x => x.id === id);
+      closeModal('search-modal');
+      if (!f) return;
+      state.activeTab = 'browser';
+      state.browserSubTab = f.root;
+      state.selectedStubFile = ['gdoc', 'gsheet', 'gslides'].includes(f.ext) ? f : null;
+      syncHeaderAndSidebar();
+      renderView();
+      showToast(`Opened ${f.name} in Drive Browser`, 'accent');
+    }
+
+    function openOAuthModal() {
+      document.getElementById('oauth-step-log').classList.add('hidden');
+      document.getElementById('oauth-step-log').innerHTML = '';
+      document.getElementById('oauth-start-btn').disabled = false;
+      openModal('oauth-modal');
+    }
+
+    function runOAuthFlow() {
+      const email = document.getElementById('oauth-email-input').value.trim();
+      const plan = document.getElementById('oauth-plan-input').value;
+      if (!email) return;
+      const log = document.getElementById('oauth-step-log');
+      const btn = document.getElementById('oauth-start-btn');
+      btn.disabled = true;
+      log.classList.remove('hidden');
+      log.innerHTML = '<div>[1/3] Bound loopback 127.0.0.1:43912 (PKCE S256)...</div>';
+      setTimeout(() => {
+        log.innerHTML += '<div>[2/3] Authorization code received from Google Chrome.</div>';
+      }, 500);
+      setTimeout(() => {
+        log.innerHTML += '<div>[3/3] Refresh token saved to oo7 Secret Service. Mounting rfuse3...</div>';
+        const initials = email.slice(0, 2).toUpperCase();
+        state.accounts.push({
+          id: 'acc-' + Date.now(),
+          email,
+          initials,
+          plan,
+          usedGb: 18.4,
+          totalGb: plan.includes('5 TB') ? 5120 : 2048,
+          syncMode: 'stream',
+          cacheUsedGb: 0.4,
+          cachePinnedGb: 0.0,
+          cacheMaxGb: 10
+        });
+        state.activeAccountIndex = state.accounts.length - 1;
+        syncHeaderAndSidebar();
+        renderView();
+        setTimeout(() => {
+          closeModal('oauth-modal');
+          showToast(`Connected ${email} via OAuth2 PKCE`, 'green');
+        }, 550);
+      }, 1050);
+    }
+
+    function openLogsModal() {
+      const pre = document.getElementById('diag-log-pre');
+      const inheritedPins = state.driveFiles.filter(f => f.pinMode === 'inherited').length;
+      const activeHybrids = state.hybridMappings.filter(m => m.enabled).map(m => m.local);
+      pre.textContent = JSON.stringify([
+        { ts: '2026-12-17T19:53:41Z', level: 'INFO', target: 'gdrive_daemon::dbus', msg: 'Acquired org.gdrive.Daemon on Session D-Bus' },
+        { ts: '2026-12-17T19:53:42Z', level: 'INFO', target: 'gdrive_fuse::mount', msg: `Mounted rfuse3 at ~/GoogleDrive/${getActiveAccount().email}`, chunk_size: 4194304 },
+        { ts: '2026-12-17T19:53:44Z', level: 'INFO', target: 'gdrive_core::auth', msg: 'Loaded token from oo7 Secret Service', refresh_token: '[REDACTED]' },
+        { ts: '2026-12-17T19:53:50Z', level: 'INFO', target: 'gdrive_core::sync_filters', msg: 'Loaded selective subfolder mirror rules', excluded_rules: state.appliedFilterRulesCount, est_mirror_gb: state.appliedMirrorGb },
+        { ts: '2026-12-17T19:53:52Z', level: 'INFO', target: 'gdrive_core::hybrid_mirror', msg: 'Watching hybrid_folder_mirror roots via inotify', active_roots: activeHybrids.length, paths: activeHybrids },
+        { ts: '2026-12-17T19:53:58Z', level: 'INFO', target: 'gdrive_fuse::pin_janitor', msg: 'Propagated recursive offline pin inheritance', pin_mode: 'inherited', inherited_items: inheritedPins },
+        { ts: '2026-12-17T19:54:00Z', level: 'INFO', target: 'gdrive_core::poller', msg: 'changes.list delta applied', page_token: '849201', updates: 2 }
+      ], null, 2);
+      openModal('logs-modal');
+    }
+
+    /* =========================================================================
+       KEYBOARD-FIRST NAVIGATION
+       ========================================================================= */
+    document.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+
+      // Enhanced Search: Ctrl+Alt+G or Ctrl+K
+      if ((e.ctrlKey && e.altKey && e.key.toLowerCase() === 'g') || (e.ctrlKey && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        openSearchModal();
+        return;
+      }
+
+      // Escape closes any open modal/popover
+      if (e.key === 'Escape') {
+        ['search-modal', 'oauth-modal', 'add-folder-modal', 'hybrid-mapping-modal', 'logs-modal', 'shortcuts-modal'].forEach(closeModal);
+        toggleQuickPopover(false);
+        toggleAccountMenu(false);
+        return;
+      }
+
+      // Search modal arrow navigation
+      if (!document.getElementById('search-modal').classList.contains('hidden')) {
+        const list = getFilteredSearchFiles();
+        if (e.key === 'ArrowDown' && list.length) {
+          e.preventDefault();
+          state.searchSelectedIndex = (state.searchSelectedIndex + 1) % list.length;
+          renderSearchResults();
+        } else if (e.key === 'ArrowUp' && list.length) {
+          e.preventDefault();
+          state.searchSelectedIndex = (state.searchSelectedIndex - 1 + list.length) % list.length;
+          renderSearchResults();
+        } else if (e.key === 'Enter' && list[state.searchSelectedIndex]) {
+          e.preventDefault();
+          selectSearchItem(list[state.searchSelectedIndex].id);
+        }
+        return;
+      }
+
+      if (inInput) return;
+
+      const tabs = ['home', 'browser', 'notifications', 'computer', 'drive-opts', 'settings'];
+      if (e.key >= '1' && e.key <= '6') {
+        switchTab(tabs[Number(e.key) - 1]);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        openSearchModal();
+      } else if (e.key.toLowerCase() === 'p') {
+        togglePause();
+      } else if (e.key.toLowerCase() === 't') {
+        cycleTheme();
+      } else if (e.key.toLowerCase() === 'b') {
+        toggleQuickPopover();
+      } else if (e.key === '?') {
+        openModal('shortcuts-modal');
+      }
+    });
+
+    // Boot
+    updateClock();
+    setInterval(updateClock, 1000);
+    syncHeaderAndSidebar();
+    renderView();
+  </script>
+</body>
+</html>
