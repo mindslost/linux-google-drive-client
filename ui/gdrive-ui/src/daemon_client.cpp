@@ -7,6 +7,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusReply>
+#include <QDir>
+#include <QProcess>
 #include <QVariantMap>
 
 QDBusArgument &operator<<(QDBusArgument &arg, const SyncFilterRuleDto &rule) {
@@ -19,6 +21,24 @@ QDBusArgument &operator<<(QDBusArgument &arg, const SyncFilterRuleDto &rule) {
 const QDBusArgument &operator>>(const QDBusArgument &arg, SyncFilterRuleDto &rule) {
     arg.beginStructure();
     arg >> rule.remoteFolderId >> rule.ruleType >> rule.recursive;
+    arg.endStructure();
+    return arg;
+}
+
+QDBusArgument &operator<<(QDBusArgument &arg, const AppSettingsDbusDto &s) {
+    arg.beginStructure();
+    arg << s.limitUpload << s.uploadKbps << s.limitDownload << s.downloadKbps
+        << s.proxyMode << s.autostart << s.promptUsb << s.differentialUploads
+        << s.ignoreRawPhotos << s.folioThumbnails << s.oauthMode << s.byocClientId;
+    arg.endStructure();
+    return arg;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &arg, AppSettingsDbusDto &s) {
+    arg.beginStructure();
+    arg >> s.limitUpload >> s.uploadKbps >> s.limitDownload >> s.downloadKbps
+        >> s.proxyMode >> s.autostart >> s.promptUsb >> s.differentialUploads
+        >> s.ignoreRawPhotos >> s.folioThumbnails >> s.oauthMode >> s.byocClientId;
     arg.endStructure();
     return arg;
 }
@@ -119,6 +139,59 @@ QVariantList unpackActivity(const QDBusMessage &reply) {
     return out;
 }
 
+QString sanitizeAccountObjectPath(const QString &accountId) {
+    QString clean;
+    clean.reserve(accountId.size());
+    for (QChar ch : accountId) {
+        if (ch.isLetterOrNumber() || ch == QLatin1Char('_')) {
+            clean.append(ch);
+        } else {
+            clean.append(QLatin1Char('_'));
+        }
+    }
+    if (clean.isEmpty()) {
+        clean = QStringLiteral("default");
+    }
+    return QStringLiteral("/org/gdrive/Accounts/%1").arg(clean);
+}
+
+QVariantList unpackDirectoryItems(const QDBusMessage &reply) {
+    QVariantList out;
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        return out;
+    }
+    const auto arg = reply.arguments().at(0).value<QDBusArgument>();
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        qint64 inode = 0, parentInode = 0, modifiedSecs = 0;
+        quint64 sizeBytes = 0;
+        bool isFolder = false, isGoogleDoc = false, isPinned = false;
+        QString fileId, posixName, mimeType, syncState, pinMode, webViewLink;
+        arg.beginStructure();
+        arg >> inode >> parentInode >> fileId >> posixName >> mimeType
+            >> isFolder >> isGoogleDoc >> sizeBytes >> modifiedSecs
+            >> syncState >> pinMode >> isPinned >> webViewLink;
+        arg.endStructure();
+        out.append(QVariantMap{
+            {QStringLiteral("inode"), inode},
+            {QStringLiteral("parentInode"), parentInode},
+            {QStringLiteral("fileId"), fileId},
+            {QStringLiteral("posixName"), posixName},
+            {QStringLiteral("mimeType"), mimeType},
+            {QStringLiteral("isFolder"), isFolder},
+            {QStringLiteral("isGoogleDoc"), isGoogleDoc},
+            {QStringLiteral("sizeBytes"), sizeBytes},
+            {QStringLiteral("modifiedSecs"), modifiedSecs},
+            {QStringLiteral("syncState"), syncState},
+            {QStringLiteral("pinMode"), pinMode},
+            {QStringLiteral("isPinnedOffline"), isPinned},
+            {QStringLiteral("webViewLink"), webViewLink},
+        });
+    }
+    arg.endArray();
+    return out;
+}
+
 QVariantList unpackSearchResults(const QDBusMessage &reply) {
     QVariantList out;
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
@@ -138,6 +211,7 @@ QVariantList unpackSearchResults(const QDBusMessage &reply) {
             >> webViewLink;
         arg.endStructure();
         out.append(QVariantMap{
+            {QStringLiteral("accountId"), accountId},
             {QStringLiteral("posixName"), posixName},
             {QStringLiteral("relativePath"), relativePath},
             {QStringLiteral("mimeType"), mimeType},
@@ -209,19 +283,117 @@ QVariantList unpackSyncRoots(const QDBusMessage &reply) {
     arg.endArray();
     return out;
 }
+QVariantList unpackUsbPrompts(const QDBusMessage &reply) {
+    QVariantList out;
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        return out;
+    }
+    const auto arg = reply.arguments().at(0).value<QDBusArgument>();
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        QString deviceUuid, label, mountPath;
+        quint64 totalBytes = 0;
+        arg.beginStructure();
+        arg >> deviceUuid >> label >> mountPath >> totalBytes;
+        arg.endStructure();
+        out.append(QVariantMap{
+            {QStringLiteral("deviceUuid"), deviceUuid},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("mountPath"), mountPath},
+            {QStringLiteral("totalBytes"), totalBytes},
+        });
+    }
+    arg.endArray();
+    return out;
+}
+
+QVariantList unpackUsbDevices(const QDBusMessage &reply) {
+    QVariantList out;
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        return out;
+    }
+    const auto arg = reply.arguments().at(0).value<QDBusArgument>();
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        QString deviceUuid, label, mountPath, state;
+        bool enabled = false;
+        arg.beginStructure();
+        arg >> deviceUuid >> label >> mountPath >> state >> enabled;
+        arg.endStructure();
+        out.append(QVariantMap{
+            {QStringLiteral("deviceUuid"), deviceUuid},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("mountPath"), mountPath},
+            {QStringLiteral("state"), state},
+            {QStringLiteral("enabled"), enabled},
+        });
+    }
+    arg.endArray();
+    return out;
+}
+
+QVariantMap unpackSettings(const QDBusMessage &reply) {
+    QVariantMap out;
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        return out;
+    }
+    const auto arg = reply.arguments().at(0).value<QDBusArgument>();
+    bool limitUpload = false, limitDownload = false, autostart = true, promptUsb = true;
+    bool differentialUploads = true, ignoreRawPhotos = false, folioThumbnails = true;
+    quint64 uploadKbps = 0, downloadKbps = 0;
+    QString proxyMode, oauthMode, byocClientId;
+    arg.beginStructure();
+    arg >> limitUpload >> uploadKbps >> limitDownload >> downloadKbps
+        >> proxyMode >> autostart >> promptUsb >> differentialUploads
+        >> ignoreRawPhotos >> folioThumbnails >> oauthMode >> byocClientId;
+    arg.endStructure();
+    out.insert(QStringLiteral("limitUpload"), limitUpload);
+    out.insert(QStringLiteral("uploadKbps"), uploadKbps);
+    out.insert(QStringLiteral("limitDownload"), limitDownload);
+    out.insert(QStringLiteral("downloadKbps"), downloadKbps);
+    out.insert(QStringLiteral("proxyMode"), proxyMode);
+    out.insert(QStringLiteral("autostart"), autostart);
+    out.insert(QStringLiteral("promptUsb"), promptUsb);
+    out.insert(QStringLiteral("differentialUploads"), differentialUploads);
+    out.insert(QStringLiteral("ignoreRawPhotos"), ignoreRawPhotos);
+    out.insert(QStringLiteral("folioThumbnails"), folioThumbnails);
+    out.insert(QStringLiteral("oauthMode"), oauthMode);
+    out.insert(QStringLiteral("byocClientId"), byocClientId);
+    return out;
+}
 } // namespace
 
 QString DaemonClient::activeAccountId() const {
+    if (!m_selectedAccountId.isEmpty()) {
+        for (const QVariant &v : m_accounts) {
+            if (v.toMap().value(QStringLiteral("accountId")).toString() == m_selectedAccountId) {
+                return m_selectedAccountId;
+            }
+        }
+    }
     if (m_accounts.isEmpty()) {
         return {};
     }
     return m_accounts.first().toMap().value(QStringLiteral("accountId")).toString();
 }
 
+void DaemonClient::setActiveAccountId(const QString &accountId) {
+    if (m_selectedAccountId == accountId) {
+        return;
+    }
+    m_selectedAccountId = accountId;
+    m_folderStack.clear();
+    m_currentFolderId = QStringLiteral("root");
+    emit stateChanged();
+    loadSyncRoots();
+    loadFolderTree(m_currentFolderId);
+}
+
 DaemonClient::DaemonClient(QObject *parent)
     : QObject(parent) {
     qDBusRegisterMetaType<SyncFilterRuleDto>();
     qDBusRegisterMetaType<QList<SyncFilterRuleDto>>();
+    qDBusRegisterMetaType<AppSettingsDbusDto>();
     refresh();
 }
 
@@ -240,35 +412,65 @@ bool DaemonClient::ensureConnected() {
     return m_daemon->isValid();
 }
 
+void DaemonClient::clearOnDisconnect(const QString &errorMessage) {
+    m_connected = false;
+    m_accounts.clear();
+    m_activity.clear();
+    m_conflicts.clear();
+    m_searchResults.clear();
+    m_isSearching = false;
+    m_browserItems.clear();
+    m_browserInodeStack = {2};
+    m_browserStackLabels = {QStringLiteral("My Drive")};
+    m_syncRoots.clear();
+    m_folderTree.clear();
+    m_usbPrompts.clear();
+    m_usbDevices.clear();
+    m_settings.clear();
+    m_rulesByRoot.clear();
+    m_folderStack.clear();
+    m_currentFolderId = QStringLiteral("root");
+    m_statusText = tr("Daemon offline");
+    m_lastError = errorMessage;
+    emit stateChanged();
+    emit searchChanged();
+    emit browserChanged();
+    emit syncChanged();
+    emit backupChanged();
+    emit settingsChanged();
+}
+
+void DaemonClient::fetchCurrentFolderTree() {
+    m_folderTree.clear();
+    if (!ensureConnected()) {
+        emit syncChanged();
+        return;
+    }
+    const QDBusMessage reply = m_daemon->call(
+        QStringLiteral("ListRemoteFolderTree"),
+        activeAccountId(),
+        m_currentFolderId
+    );
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        m_lastError = reply.errorMessage();
+        emit stateChanged();
+    } else {
+        m_folderTree = unpackFolderTree(reply);
+    }
+    emit syncChanged();
+}
+
 void DaemonClient::refresh() {
     if (!ensureConnected()) {
-        m_connected = false;
-        m_accounts.clear();
-        m_activity.clear();
-        m_conflicts.clear();
-        m_syncRoots.clear();
-        m_folderTree.clear();
-        m_rulesByRoot.clear();
-        m_statusText = tr("Daemon offline");
-        m_lastError = m_daemon ? m_daemon->lastError().message() : tr("Session D-Bus unavailable");
-        emit stateChanged();
-        emit syncChanged();
+        clearOnDisconnect(
+            m_daemon ? m_daemon->lastError().message() : tr("Session D-Bus unavailable")
+        );
         return;
     }
 
     QDBusReply<bool> pausedReply = m_daemon->call(QStringLiteral("GetGlobalPaused"));
     if (!pausedReply.isValid()) {
-        m_connected = false;
-        m_accounts.clear();
-        m_activity.clear();
-        m_conflicts.clear();
-        m_syncRoots.clear();
-        m_folderTree.clear();
-        m_rulesByRoot.clear();
-        m_statusText = tr("Daemon offline");
-        m_lastError = pausedReply.error().message();
-        emit stateChanged();
-        emit syncChanged();
+        clearOnDisconnect(pausedReply.error().message());
         return;
     }
 
@@ -302,27 +504,229 @@ void DaemonClient::refresh() {
     emit stateChanged();
     loadSyncRoots();
     loadFolderTree(m_currentFolderId);
+    loadBrowserDir(m_browserInodeStack.last());
+    loadBackupState();
+    loadSettings();
 }
 
-void DaemonClient::loadFolderTree(const QString &parentFileId) {
-    m_currentFolderId = parentFileId.isEmpty() ? QStringLiteral("root") : parentFileId;
-    m_folderTree.clear();
-    if (!ensureConnected()) {
-        emit syncChanged();
+void DaemonClient::clearSearch() {
+    m_isSearching = false;
+    m_searchResults.clear();
+    emit searchChanged();
+}
+
+void DaemonClient::loadBrowserDir(qint64 inode, const QString &label) {
+    m_browserItems.clear();
+    const QString accId = activeAccountId();
+    if (!ensureConnected() || accId.isEmpty()) {
+        emit browserChanged();
         return;
     }
-    const QDBusMessage reply = m_daemon->call(
-        QStringLiteral("ListRemoteFolderTree"),
-        activeAccountId(),
-        m_currentFolderId
+
+    if (inode == 2) {
+        m_browserInodeStack = {2};
+        m_browserStackLabels = {QStringLiteral("My Drive")};
+    } else if (m_browserInodeStack.isEmpty() || m_browserInodeStack.last() != inode) {
+        m_browserInodeStack.append(inode);
+        m_browserStackLabels.append(label.isEmpty() ? QString::number(inode) : label);
+    }
+
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kService),
+        sanitizeAccountObjectPath(accId),
+        QStringLiteral("org.gdrive.Account1"),
+        QStringLiteral("ListDirectory")
     );
+    call << inode;
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(call);
     if (reply.type() == QDBusMessage::ErrorMessage) {
         m_lastError = reply.errorMessage();
         emit stateChanged();
     } else {
-        m_folderTree = unpackFolderTree(reply);
+        m_browserItems = unpackDirectoryItems(reply);
     }
-    emit syncChanged();
+    emit browserChanged();
+}
+
+void DaemonClient::goUpBrowserDir() {
+    if (m_browserInodeStack.size() <= 1) {
+        loadBrowserDir(2);
+        return;
+    }
+    m_browserInodeStack.removeLast();
+    m_browserStackLabels.removeLast();
+    loadBrowserDir(m_browserInodeStack.last());
+}
+
+void DaemonClient::openBrowserItem(const QVariantMap &item) {
+    if (item.value(QStringLiteral("isFolder")).toBool()) {
+        loadBrowserDir(
+            item.value(QStringLiteral("inode")).toLongLong(),
+            item.value(QStringLiteral("posixName")).toString()
+        );
+        return;
+    }
+    const QString webLink = item.value(QStringLiteral("webViewLink")).toString();
+    const bool isGdoc = item.value(QStringLiteral("isGoogleDoc")).toBool();
+    if (isGdoc && webLink.startsWith(QLatin1String("https://"))) {
+        if (!QProcess::startDetached(QStringLiteral("xdg-open"), {webLink})) {
+            m_lastError = tr("Could not open link in browser.");
+            emit stateChanged();
+        }
+        return;
+    }
+    const QString name = item.value(QStringLiteral("posixName")).toString();
+    const QString rel = m_browserStackLabels.join(QLatin1Char('/')) + QLatin1Char('/') + name;
+    openPathInFolio(rel, activeAccountId());
+}
+
+void DaemonClient::loadFolderTree(const QString &parentFileId) {
+    const QString target = parentFileId.isEmpty() ? QStringLiteral("root") : parentFileId;
+    if (target == QStringLiteral("root")) {
+        m_folderStack.clear();
+    } else if (target != m_currentFolderId && !m_currentFolderId.isEmpty()) {
+        m_folderStack.append(m_currentFolderId);
+    }
+    m_currentFolderId = target;
+    fetchCurrentFolderTree();
+}
+
+void DaemonClient::goUpFolder() {
+    if (m_folderStack.isEmpty()) {
+        loadFolderTree(QStringLiteral("root"));
+        return;
+    }
+    m_currentFolderId = m_folderStack.takeLast();
+    fetchCurrentFolderTree();
+}
+
+void DaemonClient::addLocalBackupRoot(const QString &localDir, const QString &direction) {
+    if (!ensureConnected() || activeAccountId().isEmpty()) {
+        return;
+    }
+    QDBusReply<qint64> reply = m_daemon->call(
+        QStringLiteral("AddLocalBackupRoot"),
+        activeAccountId(),
+        localDir,
+        direction
+    );
+    if (!reply.isValid()) {
+        m_lastError = reply.error().message();
+        emit stateChanged();
+        return;
+    }
+    loadSyncRoots();
+}
+
+void DaemonClient::loadBackupState() {
+    m_usbPrompts.clear();
+    m_usbDevices.clear();
+    if (!ensureConnected()) {
+        emit backupChanged();
+        return;
+    }
+    const QDBusMessage promptsReply = m_daemon->call(QStringLiteral("ListUsbPrompts"));
+    if (promptsReply.type() == QDBusMessage::ErrorMessage) {
+        m_lastError = promptsReply.errorMessage();
+        emit stateChanged();
+    } else {
+        m_usbPrompts = unpackUsbPrompts(promptsReply);
+    }
+    const QDBusMessage devicesReply = m_daemon->call(QStringLiteral("ListUsbDevices"));
+    if (devicesReply.type() == QDBusMessage::ErrorMessage) {
+        m_lastError = devicesReply.errorMessage();
+        emit stateChanged();
+    } else {
+        m_usbDevices = unpackUsbDevices(devicesReply);
+    }
+    emit backupChanged();
+}
+
+void DaemonClient::respondUsbPrompt(const QString &deviceUuid, const QString &action) {
+    if (!ensureConnected()) {
+        return;
+    }
+    QDBusReply<void> reply =
+        m_daemon->call(QStringLiteral("RespondUsbPrompt"), deviceUuid, action);
+    if (!reply.isValid()) {
+        m_lastError = reply.error().message();
+        emit stateChanged();
+        return;
+    }
+    loadBackupState();
+    loadSyncRoots();
+}
+
+void DaemonClient::loadSettings() {
+    if (!ensureConnected()) {
+        return;
+    }
+    const QDBusMessage reply = m_daemon->call(QStringLiteral("GetSettings"));
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        m_lastError = reply.errorMessage();
+        emit stateChanged();
+        return;
+    }
+    m_settings = unpackSettings(reply);
+    emit settingsChanged();
+}
+
+void DaemonClient::saveSettings(const QVariantMap &next) {
+    if (!ensureConnected()) {
+        return;
+    }
+    const AppSettingsDbusDto dto{
+        next.value(QStringLiteral("limitUpload")).toBool(),
+        next.value(QStringLiteral("uploadKbps")).toULongLong(),
+        next.value(QStringLiteral("limitDownload")).toBool(),
+        next.value(QStringLiteral("downloadKbps")).toULongLong(),
+        next.value(QStringLiteral("proxyMode"), QStringLiteral("auto")).toString(),
+        next.value(QStringLiteral("autostart"), true).toBool(),
+        next.value(QStringLiteral("promptUsb"), true).toBool(),
+        next.value(QStringLiteral("differentialUploads"), true).toBool(),
+        next.value(QStringLiteral("ignoreRawPhotos"), false).toBool(),
+        next.value(QStringLiteral("folioThumbnails"), true).toBool(),
+        next.value(QStringLiteral("oauthMode"), QStringLiteral("byoc")).toString(),
+        next.value(QStringLiteral("byocClientId")).toString(),
+    };
+
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kService),
+        QString::fromLatin1(kPath),
+        QString::fromLatin1(kInterface),
+        QStringLiteral("UpdateSettings")
+    );
+    call << QVariant::fromValue(dto);
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(call);
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        m_lastError = reply.errorMessage();
+        emit stateChanged();
+        return;
+    }
+    m_settings = next;
+    emit settingsChanged();
+}
+
+void DaemonClient::openPathInFolio(const QString &relativePath, const QString &accountId) {
+    const QString targetAccount = accountId.isEmpty() ? activeAccountId() : accountId;
+    QString mountPath;
+    for (const QVariant &v : m_accounts) {
+        const QVariantMap map = v.toMap();
+        if (map.value(QStringLiteral("accountId")).toString() == targetAccount) {
+            mountPath = map.value(QStringLiteral("mountPath")).toString();
+            break;
+        }
+    }
+    if (mountPath.isEmpty()) {
+        m_lastError = tr("Could not resolve local mount path for account.");
+        emit stateChanged();
+        return;
+    }
+    const QString target = relativePath.isEmpty() ? mountPath : QDir(mountPath).filePath(relativePath);
+    if (!QProcess::startDetached(QStringLiteral("folio"), {target})) {
+        m_lastError = tr("Could not launch folio for %1").arg(target);
+        emit stateChanged();
+    }
 }
 
 void DaemonClient::loadSyncRoots() {
@@ -433,9 +837,11 @@ void DaemonClient::togglePause() {
 void DaemonClient::search(const QString &query, const QString &filter) {
     m_searchResults.clear();
     if (!ensureConnected() || query.trimmed().isEmpty()) {
+        m_isSearching = false;
         emit searchChanged();
         return;
     }
+    m_isSearching = true;
     QDBusMessage reply = m_daemon->call(
         QStringLiteral("SearchItems"),
         QString(),

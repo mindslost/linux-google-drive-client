@@ -225,7 +225,7 @@ ApplicationWindow {
                                         visible: Number(navEntry.modelData.index) === 4 && DaemonClient.conflictCount > 0
                                         text: String(DaemonClient.conflictCount)
                                         color: ThemeManager.yellow
-                                        font.pixelSize: 11
+                                        font.pixelSize: 16
                                         font.weight: Font.DemiBold
                                     }
                                 }
@@ -273,7 +273,7 @@ ApplicationWindow {
                         anchors.bottomMargin: 7
                         text: DaemonClient.lastError
                         color: ThemeManager.red
-                        font.pixelSize: 12
+                        font.pixelSize: 16
                         wrapMode: Text.WordWrap
                     }
 
@@ -351,7 +351,7 @@ ApplicationWindow {
                             Layout.topMargin: 16
                             text: qsTr("gdrive-daemon is not running. Start it with: gdrive-daemon")
                             color: ThemeManager.muted
-                            font.pixelSize: 12
+                            font.pixelSize: 16
                         }
 
                         Text {
@@ -389,19 +389,19 @@ ApplicationWindow {
                                     Text {
                                         text: String(actRow.modelData.fileName || "")
                                         color: ThemeManager.foreground
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
                                     Text {
                                         text: String(actRow.modelData.action || "")
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: 16
                                     }
                                     Text {
                                         text: DaemonClient.formatBytes(Number(actRow.modelData.sizeBytes || 0))
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: 16
                                         Layout.preferredWidth: 72
                                         horizontalAlignment: Text.AlignRight
                                     }
@@ -416,7 +416,7 @@ ApplicationWindow {
                         }
                     }
 
-                    // 2. Drive Browser + Search
+                    // 2. Drive Browser + Search (regular file browser with single-click select, double-click open)
                     ColumnLayout {
                         spacing: 6
 
@@ -427,73 +427,168 @@ ApplicationWindow {
                             Layout.topMargin: 10
                             spacing: 8
 
-                            FolioInput {
-                                id: searchField
-                                Layout.fillWidth: true
-                                placeholderText: qsTr("Search Drive metadata… (/)")
-                                onAccepted: DaemonClient.search(text)
+                            FolioButton {
+                                text: qsTr("Up")
+                                enabled: DaemonClient.connected && DaemonClient.canGoUpBrowser && !DaemonClient.isSearching
+                                onClicked: DaemonClient.goUpBrowserDir()
                             }
 
                             FolioButton {
-                                text: qsTr("Search")
+                                text: qsTr("My Drive")
                                 enabled: DaemonClient.connected
-                                onClicked: DaemonClient.search(searchField.text)
+                                onClicked: {
+                                    searchField.text = ""
+                                    DaemonClient.clearSearch()
+                                    DaemonClient.loadBrowserDir(2)
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: DaemonClient.isSearching ? qsTr("Search results") : DaemonClient.browserPath
+                                color: ThemeManager.muted
+                                font.pixelSize: 16
+                                elide: Text.ElideMiddle
+                            }
+
+                            FolioInput {
+                                id: searchField
+                                Layout.preferredWidth: 260
+                                placeholderText: qsTr("Search… (/)")
+                                onAccepted: DaemonClient.search(text)
+                                onTextChanged: {
+                                    if (text.trim().length === 0 && DaemonClient.isSearching) {
+                                        DaemonClient.clearSearch()
+                                    }
+                                }
+                            }
+
+                            FolioButton {
+                                text: DaemonClient.isSearching ? qsTr("Clear") : qsTr("Search")
+                                enabled: DaemonClient.connected
+                                onClicked: {
+                                    if (DaemonClient.isSearching) {
+                                        searchField.text = ""
+                                        DaemonClient.clearSearch()
+                                    } else {
+                                        DaemonClient.search(searchField.text)
+                                    }
+                                }
                             }
                         }
 
                         ListView {
+                            id: browserList
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.leftMargin: 8
                             Layout.rightMargin: 8
                             clip: true
-                            model: DaemonClient.searchResults
+                            focus: root.currentTab === 1
+                            currentIndex: 0
+                            model: DaemonClient.isSearching ? DaemonClient.searchResults : DaemonClient.browserItems
+
+                            Keys.onReturnPressed: {
+                                if (browserList.currentIndex >= 0 && browserList.currentIndex < browserList.count) {
+                                    const item = DaemonClient.isSearching
+                                        ? DaemonClient.searchResults[browserList.currentIndex]
+                                        : DaemonClient.browserItems[browserList.currentIndex]
+                                    if (DaemonClient.isSearching) {
+                                        DaemonClient.openPathInFolio(String(item.relativePath || ""), String(item.accountId || ""))
+                                    } else {
+                                        DaemonClient.openBrowserItem(item)
+                                    }
+                                }
+                            }
+                            Keys.onPressed: function(event) {
+                                if (event.key === Qt.Key_Backspace && !DaemonClient.isSearching && DaemonClient.canGoUpBrowser) {
+                                    DaemonClient.goUpBrowserDir()
+                                    event.accepted = true
+                                }
+                            }
+
                             delegate: Rectangle {
-                                id: searchRow
+                                id: browserRow
+                                required property int index
                                 required property var modelData
                                 width: ListView.view.width
-                                height: 28
-                                radius: 4
-                                color: searchMouse.containsMouse ? ThemeManager.surface : "transparent"
+                                height: 34
+                                radius: 0
+                                color: browserList.currentIndex === browserRow.index
+                                    ? Qt.rgba(ThemeManager.accent.r, ThemeManager.accent.g, ThemeManager.accent.b, 0.16)
+                                    : (browserMouse.containsMouse ? ThemeManager.surface : "transparent")
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 12
-                                    spacing: 10
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 10
+                                    spacing: 12
 
                                     Text {
-                                        text: Boolean(searchRow.modelData.isFolder) ? "▸" : "·"
-                                        color: ThemeManager.muted
-                                        font.pixelSize: 12
+                                        text: Boolean(browserRow.modelData.isFolder) ? "▸ 󰉋" : "  󰈔"
+                                        color: Boolean(browserRow.modelData.isFolder) ? ThemeManager.accent : ThemeManager.muted
+                                        font.pixelSize: 16
                                     }
                                     Text {
-                                        text: String(searchRow.modelData.posixName || "")
+                                        text: String(browserRow.modelData.posixName || "")
                                         color: ThemeManager.foreground
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
                                     Text {
-                                        text: String(searchRow.modelData.relativePath || "")
+                                        visible: DaemonClient.isSearching
+                                        text: String(browserRow.modelData.relativePath || "")
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: 14
                                         elide: Text.ElideMiddle
                                         Layout.maximumWidth: 260
                                     }
                                     Text {
-                                        text: DaemonClient.formatBytes(Number(searchRow.modelData.sizeBytes || 0))
+                                        text: Boolean(browserRow.modelData.isFolder)
+                                            ? qsTr("Folder")
+                                            : DaemonClient.formatBytes(Number(browserRow.modelData.sizeBytes || 0))
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
-                                        Layout.preferredWidth: 72
+                                        font.pixelSize: 14
+                                        Layout.preferredWidth: 100
                                         horizontalAlignment: Text.AlignRight
+                                    }
+                                    FolioButton {
+                                        text: qsTr("Folio")
+                                        implicitHeight: 28
+                                        onClicked: {
+                                            if (DaemonClient.isSearching) {
+                                                DaemonClient.openPathInFolio(
+                                                    String(browserRow.modelData.relativePath || ""),
+                                                    String(browserRow.modelData.accountId || "")
+                                                )
+                                            } else {
+                                                const rel = DaemonClient.browserPath + "/" + String(browserRow.modelData.posixName || "")
+                                                DaemonClient.openPathInFolio(rel, DaemonClient.activeAccountId)
+                                            }
+                                        }
                                     }
                                 }
 
                                 MouseArea {
-                                    id: searchMouse
+                                    id: browserMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    onClicked: {
+                                        browserList.currentIndex = browserRow.index
+                                        browserList.forceActiveFocus()
+                                    }
+                                    onDoubleClicked: {
+                                        browserList.currentIndex = browserRow.index
+                                        if (DaemonClient.isSearching) {
+                                            DaemonClient.openPathInFolio(
+                                                String(browserRow.modelData.relativePath || ""),
+                                                String(browserRow.modelData.accountId || "")
+                                            )
+                                        } else {
+                                            DaemonClient.openBrowserItem(browserRow.modelData)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -517,6 +612,12 @@ ApplicationWindow {
                             }
 
                             FolioButton {
+                                text: qsTr("Up")
+                                enabled: DaemonClient.connected && DaemonClient.canGoUpFolder
+                                onClicked: DaemonClient.goUpFolder()
+                            }
+
+                            FolioButton {
                                 text: qsTr("Root")
                                 enabled: DaemonClient.connected && DaemonClient.currentFolderId !== "root"
                                 onClicked: DaemonClient.loadFolderTree("root")
@@ -525,9 +626,9 @@ ApplicationWindow {
                             FolioButton {
                                 primary: true
                                 text: qsTr("Add Mapping")
-                                enabled: DaemonClient.connected && localMirrorField.text.length > 0
+                                enabled: DaemonClient.connected && localMirrorField.text.trim().length > 0
                                 onClicked: {
-                                    DaemonClient.addHybridMapping(DaemonClient.currentFolderId, localMirrorField.text)
+                                    DaemonClient.addHybridMapping(DaemonClient.currentFolderId, localMirrorField.text.trim())
                                     localMirrorField.text = ""
                                 }
                             }
@@ -539,7 +640,7 @@ ApplicationWindow {
                             Layout.topMargin: 4
                             text: qsTr("LOCAL MAPPINGS")
                             color: ThemeManager.muted
-                            font.pixelSize: 10
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                             font.letterSpacing: 0.9
                         }
@@ -570,7 +671,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         elide: Text.ElideMiddle
                                         color: ThemeManager.foreground
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                         text: String(rootRow.modelData.remoteLabel || "")
                                             + "  ⇄  " + String(rootRow.modelData.localDir || "")
                                     }
@@ -578,7 +679,7 @@ ApplicationWindow {
                                     FolioButton {
                                         text: qsTr("Remove")
                                         enabled: DaemonClient.connected
-                                        implicitHeight: 24
+                                        implicitHeight: 34
                                         onClicked: DaemonClient.removeSyncRoot(Number(rootRow.modelData.id), true)
                                     }
                                 }
@@ -592,7 +693,7 @@ ApplicationWindow {
                                 ? qsTr("FOLIO SELECTION: %1").arg(root.initialMirrorPath)
                                 : qsTr("REMOTE FOLDERS")
                             color: ThemeManager.muted
-                            font.pixelSize: 10
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                             font.letterSpacing: 0.9
                         }
@@ -621,26 +722,26 @@ ApplicationWindow {
                                     Text {
                                         text: Boolean(folderRow.modelData.hasChildren) ? "▸" : "·"
                                         color: ThemeManager.muted
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                     }
 
                                     Text {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                         color: ThemeManager.foreground
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                         text: String(folderRow.modelData.name || "")
                                     }
 
                                     Text {
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: 16
                                         text: String(folderRow.modelData.itemCount || 0) + " items"
                                     }
 
                                     Text {
                                         color: ThemeManager.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: 16
                                         Layout.preferredWidth: 68
                                         horizontalAlignment: Text.AlignRight
                                         text: DaemonClient.formatBytes(Number(folderRow.modelData.sizeBytes || 0))
@@ -648,14 +749,14 @@ ApplicationWindow {
 
                                     FolioButton {
                                         text: qsTr("Open")
-                                        implicitHeight: 22
+                                        implicitHeight: 32
                                         enabled: DaemonClient.connected && Boolean(folderRow.modelData.hasChildren)
                                         onClicked: DaemonClient.loadFolderTree(String(folderRow.modelData.fileId || "root"))
                                     }
 
                                     FolioButton {
                                         text: qsTr("Include")
-                                        implicitHeight: 22
+                                        implicitHeight: 32
                                         enabled: DaemonClient.connected && DaemonClient.syncRoots.length > 0
                                         onClicked: DaemonClient.setSelectiveSyncRule(
                                             Number(DaemonClient.syncRoots[0].id),
@@ -666,7 +767,7 @@ ApplicationWindow {
 
                                     FolioButton {
                                         text: qsTr("Exclude")
-                                        implicitHeight: 22
+                                        implicitHeight: 32
                                         enabled: DaemonClient.connected && DaemonClient.syncRoots.length > 0
                                         onClicked: DaemonClient.setSelectiveSyncRule(
                                             Number(DaemonClient.syncRoots[0].id),
@@ -686,17 +787,153 @@ ApplicationWindow {
                         }
                     }
 
-                    // 4. Backup
+                    // 4. Backup (Local folders & USB removable media)
                     ColumnLayout {
                         spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            Layout.topMargin: 10
+                            spacing: 8
+
+                            FolioInput {
+                                id: localBackupField
+                                Layout.fillWidth: true
+                                placeholderText: qsTr("Local folder path to back up to Computers/…")
+                            }
+
+                            FolioButton {
+                                primary: true
+                                text: qsTr("Add Backup")
+                                enabled: DaemonClient.connected && localBackupField.text.trim().length > 0
+                                onClicked: {
+                                    DaemonClient.addLocalBackupRoot(localBackupField.text.trim())
+                                    localBackupField.text = ""
+                                }
+                            }
+                        }
+
                         Text {
-                            Layout.leftMargin: 18
-                            Layout.topMargin: 16
-                            text: qsTr("Back up local folders and removable USB media to Computers/.")
+                            visible: DaemonClient.usbPrompts.length > 0
+                            Layout.leftMargin: 16
+                            Layout.topMargin: 6
+                            text: qsTr("REMOVABLE DRIVES")
                             color: ThemeManager.muted
                             font.pixelSize: 12
+                            font.weight: Font.Medium
+                            font.letterSpacing: 1.0
                         }
-                        Item { Layout.fillHeight: true }
+
+                        ListView {
+                            visible: DaemonClient.usbPrompts.length > 0
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.preferredHeight: Math.min(140, DaemonClient.usbPrompts.length * 42)
+                            clip: true
+                            model: DaemonClient.usbPrompts
+                            delegate: Rectangle {
+                                id: usbPromptRow
+                                required property var modelData
+                                width: ListView.view.width
+                                height: 40
+                                radius: 0
+                                color: ThemeManager.surface
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        color: ThemeManager.foreground
+                                        font.pixelSize: 16
+                                        text: String(usbPromptRow.modelData.label || "USB")
+                                            + "  (" + String(usbPromptRow.modelData.mountPath || "") + ")"
+                                    }
+
+                                    FolioButton {
+                                        text: qsTr("Ignore")
+                                        implicitHeight: 32
+                                        enabled: DaemonClient.connected
+                                        onClicked: DaemonClient.respondUsbPrompt(
+                                            String(usbPromptRow.modelData.deviceUuid || ""), "ignore"
+                                        )
+                                    }
+
+                                    FolioButton {
+                                        primary: true
+                                        text: qsTr("Backup")
+                                        implicitHeight: 32
+                                        enabled: DaemonClient.connected
+                                        onClicked: DaemonClient.respondUsbPrompt(
+                                            String(usbPromptRow.modelData.deviceUuid || ""), "backup"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: DaemonClient.usbDevices.length > 0
+                            Layout.leftMargin: 16
+                            Layout.topMargin: 6
+                            text: qsTr("TRACKED DEVICES")
+                            color: ThemeManager.muted
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            font.letterSpacing: 1.0
+                        }
+
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            clip: true
+                            model: DaemonClient.usbDevices
+                            delegate: Rectangle {
+                                id: usbDevRow
+                                required property var modelData
+                                width: ListView.view.width
+                                height: 36
+                                color: "transparent"
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        color: ThemeManager.foreground
+                                        font.pixelSize: 16
+                                        text: String(usbDevRow.modelData.label || "")
+                                            + "  •  " + String(usbDevRow.modelData.mountPath || "")
+                                    }
+                                    Text {
+                                        color: ThemeManager.muted
+                                        font.pixelSize: 16
+                                        text: String(usbDevRow.modelData.state || "")
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: DaemonClient.usbPrompts.length === 0 && DaemonClient.usbDevices.length === 0
+                            Layout.leftMargin: 16
+                            text: qsTr("No removable drives detected. Add a local folder above to back up to Computers/.")
+                            color: ThemeManager.muted
+                            font.pixelSize: 16
+                        }
                     }
 
                     // 5. Conflicts
@@ -709,7 +946,7 @@ ApplicationWindow {
                             Layout.topMargin: 16
                             text: qsTr("No unresolved conflicts.")
                             color: ThemeManager.muted
-                            font.pixelSize: 12
+                            font.pixelSize: 16
                         }
 
                         ListView {
@@ -739,14 +976,14 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                         color: ThemeManager.foreground
-                                        font.pixelSize: 12
+                                        font.pixelSize: 16
                                         text: String(conflictRow.modelData.fileName || "")
                                             + "  (" + String(conflictRow.modelData.conflictType || "") + ")"
                                     }
 
                                     FolioButton {
                                         text: qsTr("Keep Local")
-                                        implicitHeight: 24
+                                        implicitHeight: 34
                                         onClicked: DaemonClient.resolveConflict(
                                             String(conflictRow.modelData.accountId || ""),
                                             Number(conflictRow.modelData.id),
@@ -756,7 +993,7 @@ ApplicationWindow {
 
                                     FolioButton {
                                         text: qsTr("Keep Remote")
-                                        implicitHeight: 24
+                                        implicitHeight: 34
                                         onClicked: DaemonClient.resolveConflict(
                                             String(conflictRow.modelData.accountId || ""),
                                             Number(conflictRow.modelData.id),
@@ -767,7 +1004,7 @@ ApplicationWindow {
                                     FolioButton {
                                         primary: true
                                         text: qsTr("Keep Both")
-                                        implicitHeight: 24
+                                        implicitHeight: 34
                                         onClicked: DaemonClient.resolveConflict(
                                             String(conflictRow.modelData.accountId || ""),
                                             Number(conflictRow.modelData.id),
@@ -780,57 +1017,120 @@ ApplicationWindow {
                     }
 
                     // 6. Settings
-                    ColumnLayout {
-                        spacing: 12
-
-                        Text {
-                            Layout.leftMargin: 18
-                            Layout.topMargin: 16
-                            text: qsTr("BANDWIDTH LIMITS")
-                            color: ThemeManager.muted
-                            font.pixelSize: 10
-                            font.weight: Font.Medium
-                            font.letterSpacing: 0.9
-                        }
-
-                        RowLayout {
-                            Layout.leftMargin: 18
-                            spacing: 10
+                    ScrollView {
+                        ColumnLayout {
+                            width: parent.width
+                            spacing: 12
 
                             Text {
-                                text: qsTr("Upload (KiB/s):")
-                                color: ThemeManager.foreground
+                                Layout.leftMargin: 18
+                                Layout.topMargin: 16
+                                text: qsTr("BANDWIDTH LIMITS")
+                                color: ThemeManager.muted
                                 font.pixelSize: 12
+                                font.weight: Font.Medium
+                                font.letterSpacing: 1.0
                             }
-                            FolioInput {
-                                id: uploadCapField
-                                Layout.preferredWidth: 100
-                                text: "0"
-                                validator: IntValidator { bottom: 0 }
+
+                            RowLayout {
+                                Layout.leftMargin: 18
+                                spacing: 10
+
+                                Text {
+                                    text: qsTr("Upload (KiB/s):")
+                                    color: ThemeManager.foreground
+                                    font.pixelSize: 16
+                                }
+                                FolioInput {
+                                    id: uploadCapField
+                                    Layout.preferredWidth: 110
+                                    text: String(DaemonClient.settings.uploadKbps || 0)
+                                    validator: IntValidator { bottom: 0 }
+                                }
+                                Text {
+                                    text: qsTr("Download (KiB/s):")
+                                    color: ThemeManager.foreground
+                                    font.pixelSize: 16
+                                }
+                                FolioInput {
+                                    id: downloadCapField
+                                    Layout.preferredWidth: 110
+                                    text: String(DaemonClient.settings.downloadKbps || 0)
+                                    validator: IntValidator { bottom: 0 }
+                                }
                             }
+
                             Text {
-                                text: qsTr("Download (KiB/s):")
-                                color: ThemeManager.foreground
+                                Layout.leftMargin: 18
+                                Layout.topMargin: 8
+                                text: qsTr("PREFERENCES")
+                                color: ThemeManager.muted
                                 font.pixelSize: 12
+                                font.weight: Font.Medium
+                                font.letterSpacing: 1.0
                             }
-                            FolioInput {
-                                id: downloadCapField
-                                Layout.preferredWidth: 100
-                                text: "0"
-                                validator: IntValidator { bottom: 0 }
+
+                            CheckBox {
+                                id: autostartBox
+                                Layout.leftMargin: 18
+                                text: qsTr("Launch at login")
+                                checked: DaemonClient.settings.autostart !== undefined ? Boolean(DaemonClient.settings.autostart) : true
                             }
-                            FolioButton {
-                                primary: true
-                                text: qsTr("Apply")
-                                enabled: DaemonClient.connected
-                                onClicked: DaemonClient.setBandwidthLimits(
-                                    Math.max(0, Number(uploadCapField.text) || 0),
-                                    Math.max(0, Number(downloadCapField.text) || 0)
-                                )
+                            CheckBox {
+                                id: promptUsbBox
+                                Layout.leftMargin: 18
+                                text: qsTr("Prompt to back up removable USB drives")
+                                checked: DaemonClient.settings.promptUsb !== undefined ? Boolean(DaemonClient.settings.promptUsb) : true
+                            }
+                            CheckBox {
+                                id: diffUploadsBox
+                                Layout.leftMargin: 18
+                                text: qsTr("Use differential resumable uploads")
+                                checked: DaemonClient.settings.differentialUploads !== undefined ? Boolean(DaemonClient.settings.differentialUploads) : true
+                            }
+                            CheckBox {
+                                id: ignoreRawBox
+                                Layout.leftMargin: 18
+                                text: qsTr("Ignore camera RAW photo files")
+                                checked: Boolean(DaemonClient.settings.ignoreRawPhotos)
+                            }
+                            CheckBox {
+                                id: folioThumbsBox
+                                Layout.leftMargin: 18
+                                text: qsTr("Enable Folio thumbnails")
+                                checked: DaemonClient.settings.folioThumbnails !== undefined ? Boolean(DaemonClient.settings.folioThumbnails) : true
+                            }
+
+                            RowLayout {
+                                Layout.leftMargin: 18
+                                Layout.topMargin: 8
+                                spacing: 10
+
+                                FolioButton {
+                                    primary: true
+                                    text: qsTr("Save Settings")
+                                    enabled: DaemonClient.connected
+                                    onClicked: {
+                                        var up = Math.max(0, Number(uploadCapField.text) || 0)
+                                        var down = Math.max(0, Number(downloadCapField.text) || 0)
+                                        DaemonClient.saveSettings({
+                                            limitUpload: up > 0,
+                                            uploadKbps: up,
+                                            limitDownload: down > 0,
+                                            downloadKbps: down,
+                                            proxyMode: String(DaemonClient.settings.proxyMode || "auto"),
+                                            autostart: autostartBox.checked,
+                                            promptUsb: promptUsbBox.checked,
+                                            differentialUploads: diffUploadsBox.checked,
+                                            ignoreRawPhotos: ignoreRawBox.checked,
+                                            folioThumbnails: folioThumbsBox.checked,
+                                            oauthMode: String(DaemonClient.settings.oauthMode || "byoc"),
+                                            byocClientId: String(DaemonClient.settings.byocClientId || "")
+                                        })
+                                    }
+                                }
                             }
                         }
-
-                        Item { Layout.fillHeight: true }
                     }
                 }
             }
@@ -909,13 +1209,13 @@ ApplicationWindow {
                 text: qsTr("Keyboard Shortcuts")
                 color: ThemeManager.foreground
                 font.weight: Font.DemiBold
-                font.pixelSize: 13
+                font.pixelSize: 16
             }
-            Text { text: qsTr("1–6   Switch view"); color: ThemeManager.muted; font.pixelSize: 12 }
-            Text { text: qsTr("/     Focus Drive search"); color: ThemeManager.muted; font.pixelSize: 12 }
-            Text { text: qsTr("P     Pause / resume sync"); color: ThemeManager.muted; font.pixelSize: 12 }
-            Text { text: qsTr("?     Toggle shortcuts help"); color: ThemeManager.muted; font.pixelSize: 12 }
-            Text { text: qsTr("Esc   Close dialog / window"); color: ThemeManager.muted; font.pixelSize: 12 }
+            Text { text: qsTr("1–6   Switch view"); color: ThemeManager.muted; font.pixelSize: 16 }
+            Text { text: qsTr("/     Focus Drive search"); color: ThemeManager.muted; font.pixelSize: 16 }
+            Text { text: qsTr("P     Pause / resume sync"); color: ThemeManager.muted; font.pixelSize: 16 }
+            Text { text: qsTr("?     Toggle shortcuts help"); color: ThemeManager.muted; font.pixelSize: 16 }
+            Text { text: qsTr("Esc   Close dialog / window"); color: ThemeManager.muted; font.pixelSize: 16 }
         }
     }
 

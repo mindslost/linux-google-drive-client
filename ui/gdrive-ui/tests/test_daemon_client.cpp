@@ -19,9 +19,14 @@ private slots:
     void registersSyncFilterRuleDbusSignature() {
         qDBusRegisterMetaType<SyncFilterRuleDto>();
         qDBusRegisterMetaType<QList<SyncFilterRuleDto>>();
+        qDBusRegisterMetaType<AppSettingsDbusDto>();
         QCOMPARE(
             QString::fromLatin1(QDBusMetaType::typeToSignature(QMetaType::fromType<QList<SyncFilterRuleDto>>())),
             QStringLiteral("a(ssb)")
+        );
+        QCOMPARE(
+            QString::fromLatin1(QDBusMetaType::typeToSignature(QMetaType::fromType<AppSettingsDbusDto>())),
+            QStringLiteral("(btbtsbbbbbss)")
         );
     }
 };

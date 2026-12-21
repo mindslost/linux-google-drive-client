@@ -886,10 +886,6 @@ fn resolve_parent_inode_opt(
     Some(INODE_MY_DRIVE)
 }
 
-fn resolve_parent_inode(file: &DriveFile, self_inode: i64, map: &HashMap<String, i64>) -> i64 {
-    resolve_parent_inode_opt(file, self_inode, map).unwrap_or(INODE_MY_DRIVE)
-}
-
 async fn pick_unique_posix_name(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     parent_inode: i64,
