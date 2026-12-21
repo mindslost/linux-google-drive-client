@@ -12,14 +12,20 @@ use gdrive_core::auth::{
     LoopbackOAuthListener, OAuthClient, OAuthConfig, OAuthProfileMode, PkceSession,
 };
 use gdrive_core::db::AccountStore;
+use gdrive_core::mirror::{
+    move_to_xdg_trash, start_mirror_watcher, sync_folio_user_manifest, EchoGuard, MirrorFsEvent,
+};
+use gdrive_core::network::TokenBucketLimiter;
 use gdrive_core::paths;
 use gdrive_core::poller::{ChangePoller, KV_QUOTA_TOTAL_BYTES, KV_QUOTA_USED_BYTES};
+use gdrive_core::reconcile::ConflictResolution;
 use gdrive_core::secrets::{SecretStore, StoredTokens};
 use gdrive_core::transfer::TransferWorker;
 use gdrive_fuse::{mount_stream_fs, unmount_path, DriveFuseFs, SparseBlockCache};
 use gdrive_ipc::types::{
-    AccountSummary, ActivityEntry, CacheStatsDto, ConflictInfo, FileStatusDto, SearchResultDto,
-    SidebarRootDto, TransferProgress,
+    AccountSummary, ActivityEntry, AppSettingsDto, CacheStatsDto, ConflictInfo, FileStatusDto,
+    RemoteFolderNode, SearchResultDto, SidebarRootDto, SyncFilterRule, SyncRootDto,
+    TransferProgress, UsbDeviceDto, UsbDevicePrompt,
 };
 use gdrive_ipc::{account_object_path, DBUS_ROOT_PATH};
 use rfuse3::raw::MountHandle;
@@ -32,6 +38,7 @@ use crate::dbus_service::{AccountService, DaemonService, FileStatusService};
 
 const DEFAULT_CACHE_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB
 const KV_CACHE_MAX_BYTES: &str = "cache_max_bytes";
+const KV_SYNC_MODE: &str = "sync_mode";
 const SHUTDOWN_WORKER_BUDGET: Duration = Duration::from_millis(350);
 const SHUTDOWN_UNMOUNT_BUDGET: Duration = Duration::from_millis(700);
 const SHUTDOWN_WAL_BUDGET: Duration = Duration::from_millis(300);
@@ -77,12 +84,20 @@ impl AccountRuntime {
         let cache_used = self.store.total_cached_bytes().await.unwrap_or(0);
         let cache_pinned = self.store.total_pinned_bytes().await.unwrap_or(0);
 
+        let sync_mode = self
+            .store
+            .get_kv(KV_SYNC_MODE)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "stream".into());
+
         AccountSummary {
             account_id: self.account_id.clone(),
             email: self.email.clone(),
             display_name: self.display_name.clone(),
             mount_path: self.mount_path.display().to_string(),
-            sync_mode: "stream".into(),
+            sync_mode,
             quota_used_bytes: quota_used,
             quota_total_bytes: quota_total,
             cache_used_bytes: cache_used,
@@ -103,6 +118,16 @@ impl AccountRuntime {
             used_bytes: self.store.total_cached_bytes().await.unwrap_or(0),
             pinned_bytes: self.store.total_pinned_bytes().await.unwrap_or(0),
             max_bytes: self.cache_max_bytes.load(Ordering::Relaxed),
+        }
+    }
+
+    pub async fn set_sync_mode(&self, mode: &str) -> Result<()> {
+        match mode {
+            "stream" | "mirror" => {
+                self.store.set_kv(KV_SYNC_MODE, mode).await?;
+                Ok(())
+            }
+            other => anyhow::bail!("unknown sync mode: {other}"),
         }
     }
 
@@ -196,6 +221,11 @@ pub struct DaemonState {
     /// Copy-on-write sorted mount-prefix table for sub-microsecond `FileStatus1` filtering (Spec §6.3).
     mount_prefixes: StdRwLock<Arc<MountPrefixTable>>,
     global_paused: Arc<AtomicBool>,
+    upload_limiter: TokenBucketLimiter,
+    download_limiter: TokenBucketLimiter,
+    settings: RwLock<AppSettingsDto>,
+    usb_prompts: RwLock<Vec<UsbDevicePrompt>>,
+    usb_devices: RwLock<Vec<UsbDeviceDto>>,
     cancel: CancellationToken,
     dbus_conn: RwLock<Option<zbus::Connection>>,
 }
@@ -209,6 +239,34 @@ impl DaemonState {
             .build()
             .context("build reqwest client")?;
         let oauth_client = Arc::new(OAuthClient::new(http.clone()));
+        let settings_path = paths::config_dir().join("settings.json");
+        let default_settings = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<AppSettingsDto>(&raw).ok())
+            .unwrap_or_else(|| AppSettingsDto {
+                limit_upload: false,
+                upload_kbps: 0,
+                limit_download: false,
+                download_kbps: 0,
+                proxy_mode: "auto".into(),
+                autostart: true,
+                prompt_usb: true,
+                differential_uploads: true,
+                ignore_raw_photos: false,
+                folio_thumbnails: true,
+                oauth_mode: "byoc".into(),
+                byoc_client_id: oauth_config.byoc_client_id.clone(),
+            });
+        let upload_limiter = TokenBucketLimiter::new(if default_settings.limit_upload {
+            default_settings.upload_kbps
+        } else {
+            0
+        });
+        let download_limiter = TokenBucketLimiter::new(if default_settings.limit_download {
+            default_settings.download_kbps
+        } else {
+            0
+        });
         Ok(Self {
             http,
             oauth_client,
@@ -217,6 +275,11 @@ impl DaemonState {
             accounts: RwLock::new(HashMap::new()),
             mount_prefixes: StdRwLock::new(Arc::new(Vec::new())),
             global_paused: Arc::new(AtomicBool::new(false)),
+            upload_limiter,
+            download_limiter,
+            settings: RwLock::new(default_settings),
+            usb_prompts: RwLock::new(Vec::new()),
+            usb_devices: RwLock::new(Vec::new()),
             cancel: CancellationToken::new(),
             dbus_conn: RwLock::new(None),
         })
@@ -285,6 +348,317 @@ impl DaemonState {
                 }
             }
         });
+    }
+
+    pub fn emit_usb_device_prompted(self: &Arc<Self>, prompt: UsbDevicePrompt) {
+        let state = self.clone();
+        tokio::spawn(async move {
+            let conn = state.dbus_conn.read().await.clone();
+            if let Some(conn) = conn {
+                if let Ok(iface) = conn
+                    .object_server()
+                    .interface::<_, DaemonService>(DBUS_ROOT_PATH)
+                    .await
+                {
+                    let _ = DaemonService::usb_device_prompted(iface.signal_emitter(), prompt).await;
+                }
+            }
+        });
+    }
+
+    async fn target_account(&self, account_id: &str) -> Result<Arc<AccountRuntime>> {
+        self.accounts
+            .read()
+            .await
+            .get(account_id)
+            .cloned()
+            .with_context(|| format!("unknown account_id: {account_id}"))
+    }
+
+    pub async fn resolve_conflict(
+        &self,
+        account_id: &str,
+        conflict_id: i64,
+        resolution: &str,
+    ) -> Result<()> {
+        let parsed = ConflictResolution::parse(resolution)
+            .with_context(|| format!("invalid conflict resolution: {resolution}"))?;
+        let rt = self.target_account(account_id).await?;
+        let (_inode, _copy) = rt
+            .store
+            .resolve_conflict(conflict_id, parsed.as_str())
+            .await?;
+        rt.transfer_wake.notify_one();
+        Ok(())
+    }
+
+    pub async fn set_bandwidth_limits(&self, upload_kbps: u64, download_kbps: u64) {
+        self.upload_limiter.set_limit_kbps(upload_kbps);
+        self.download_limiter.set_limit_kbps(download_kbps);
+        let snapshot = {
+            let mut s = self.settings.write().await;
+            s.limit_upload = upload_kbps > 0;
+            s.upload_kbps = upload_kbps;
+            s.limit_download = download_kbps > 0;
+            s.download_kbps = download_kbps;
+            s.clone()
+        };
+        Self::persist_settings(&snapshot);
+    }
+
+    fn persist_settings(settings: &AppSettingsDto) {
+        let dir = paths::config_dir();
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            warn!(error = %err, "failed to create config dir for settings");
+            return;
+        }
+        let path = dir.join("settings.json");
+        match serde_json::to_string_pretty(settings) {
+            Ok(raw) => {
+                if let Err(err) = std::fs::write(&path, raw) {
+                    warn!(path = %path.display(), error = %err, "failed to persist settings");
+                }
+            }
+            Err(err) => warn!(error = %err, "failed to serialize settings"),
+        }
+    }
+
+    pub async fn list_remote_folder_tree(
+        &self,
+        account_id: &str,
+        parent_file_id: &str,
+    ) -> Result<Vec<RemoteFolderNode>> {
+        let rt = if account_id.is_empty() {
+            let accounts = self.accounts.read().await;
+            let first_id = accounts.keys().min().cloned();
+            first_id.and_then(|id| accounts.get(&id).cloned())
+        } else {
+            Some(self.target_account(account_id).await?)
+        };
+        let Some(rt) = rt else {
+            return Ok(Vec::new());
+        };
+        Ok(rt.store.list_remote_folder_tree(parent_file_id).await?)
+    }
+
+    pub async fn set_selective_sync_rules(
+        &self,
+        account_id: &str,
+        root_id: i64,
+        rules: Vec<SyncFilterRule>,
+    ) -> Result<()> {
+        let rt = self.target_account(account_id).await?;
+        rt.store.set_selective_sync_rules(root_id, &rules).await?;
+        rt.poller_wake.notify_one();
+        Ok(())
+    }
+
+    pub async fn list_sync_roots(&self, account_id: &str) -> Result<Vec<SyncRootDto>> {
+        let targets: Vec<Arc<AccountRuntime>> = if account_id.is_empty() {
+            let accounts = self.accounts.read().await;
+            let mut list: Vec<_> = accounts.values().cloned().collect();
+            list.sort_by(|a, b| a.account_id.cmp(&b.account_id));
+            list
+        } else {
+            vec![self.target_account(account_id).await?]
+        };
+        let mut out = Vec::new();
+        for rt in targets {
+            out.extend(rt.store.list_sync_roots().await?);
+        }
+        Ok(out)
+    }
+
+    async fn add_sync_root_for_account(
+        &self,
+        account_id: &str,
+        root_type: &str,
+        remote_folder_id: &str,
+        local_dir: &str,
+        direction: &str,
+    ) -> Result<i64> {
+        let rt = self.target_account(account_id).await?;
+        let dir = match direction {
+            "bidirectional" | "upload_only" => direction,
+            other => anyhow::bail!("invalid direction: {other}"),
+        };
+        let id = rt
+            .store
+            .add_sync_root(root_type, local_dir, remote_folder_id, dir, None)
+            .await?;
+        if let Err(err) = self.sync_folio_manifest().await {
+            warn!(error = %err, "failed to sync Folio user manifest");
+        }
+        Ok(id)
+    }
+
+    pub async fn add_hybrid_folder_mapping(
+        &self,
+        account_id: &str,
+        remote_folder_id: &str,
+        local_dir: &str,
+        direction: &str,
+    ) -> Result<i64> {
+        self.add_sync_root_for_account(
+            account_id,
+            "hybrid_folder_mirror",
+            remote_folder_id,
+            local_dir,
+            direction,
+        )
+        .await
+    }
+
+    pub async fn add_local_backup_root(
+        &self,
+        account_id: &str,
+        local_dir: &str,
+        direction: &str,
+    ) -> Result<i64> {
+        self.add_sync_root_for_account(
+            account_id,
+            "local_backup",
+            "computers",
+            local_dir,
+            direction,
+        )
+        .await
+    }
+
+    pub async fn remove_sync_root(
+        &self,
+        account_id: &str,
+        root_id: i64,
+        keep_local_files: bool,
+    ) -> Result<()> {
+        let rt = self.target_account(account_id).await?;
+        if let Some(local_dir) = rt.store.remove_sync_root(root_id).await? {
+            if !keep_local_files {
+                let p = Path::new(&local_dir);
+                if p.exists() {
+                    move_to_xdg_trash(p).with_context(|| {
+                        format!(
+                            "failed to move excluded sync root {} to XDG Trash",
+                            p.display()
+                        )
+                    })?;
+                }
+            }
+            if let Err(err) = self.sync_folio_manifest().await {
+                warn!(error = %err, "failed to sync Folio user manifest");
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn sync_folio_manifest(&self) -> Result<()> {
+        let runtimes: Vec<Arc<AccountRuntime>> =
+            self.accounts.read().await.values().cloned().collect();
+        let mut extra_dirs = Vec::new();
+        for rt in runtimes {
+            if let Ok(dirs) = rt.store.list_hybrid_and_backup_dirs().await {
+                extra_dirs.extend(dirs);
+            }
+        }
+        extra_dirs.sort();
+        extra_dirs.dedup();
+        sync_folio_user_manifest(&extra_dirs).context("sync folio user manifest")
+    }
+
+    pub async fn register_usb_prompt(self: &Arc<Self>, prompt: UsbDevicePrompt) {
+        {
+            let mut prompts = self.usb_prompts.write().await;
+            prompts.retain(|p| p.device_uuid != prompt.device_uuid);
+            prompts.push(prompt.clone());
+        }
+        {
+            let mut devs = self.usb_devices.write().await;
+            devs.retain(|d| d.device_uuid != prompt.device_uuid);
+            devs.push(UsbDeviceDto {
+                device_uuid: prompt.device_uuid.clone(),
+                label: prompt.label.clone(),
+                mount_path: prompt.mount_path.clone(),
+                state: "pending".into(),
+                enabled: false,
+            });
+        }
+        self.emit_usb_device_prompted(prompt);
+    }
+
+    pub async fn list_usb_prompts(&self) -> Vec<UsbDevicePrompt> {
+        self.usb_prompts.read().await.clone()
+    }
+
+    pub async fn list_usb_devices(&self) -> Vec<UsbDeviceDto> {
+        self.usb_devices.read().await.clone()
+    }
+
+    pub async fn respond_usb_prompt(&self, device_uuid: &str, action: &str) -> Result<()> {
+        match action {
+            "backup" | "ignore" | "dismiss" => {}
+            other => anyhow::bail!("unknown usb prompt action: {other}"),
+        }
+        let prompt = {
+            let mut prompts = self.usb_prompts.write().await;
+            let idx = prompts.iter().position(|p| p.device_uuid == device_uuid);
+            idx.map(|i| prompts.remove(i))
+        };
+        let mut devs = self.usb_devices.write().await;
+        if let Some(dev) = devs.iter_mut().find(|d| d.device_uuid == device_uuid) {
+            match action {
+                "backup" => {
+                    if let Some(p) = prompt {
+                        let target = {
+                            let accounts = self.accounts.read().await;
+                            accounts
+                                .keys()
+                                .min()
+                                .and_then(|id| accounts.get(id).cloned())
+                        };
+                        if let Some(rt) = target {
+                            rt.store
+                                .add_sync_root(
+                                    "usb_backup",
+                                    &p.mount_path,
+                                    "computers",
+                                    "upload_only",
+                                    Some(&p.device_uuid),
+                                )
+                                .await?;
+                        }
+                    }
+                    dev.state = "backing_up".into();
+                    dev.enabled = true;
+                }
+                "ignore" | "dismiss" => {
+                    dev.state = "ignored".into();
+                    dev.enabled = false;
+                }
+                _ => unreachable!(),
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn get_settings(&self) -> AppSettingsDto {
+        self.settings.read().await.clone()
+    }
+
+    pub async fn update_settings(&self, settings: AppSettingsDto) {
+        self.upload_limiter
+            .set_limit_kbps(if settings.limit_upload {
+                settings.upload_kbps
+            } else {
+                0
+            });
+        self.download_limiter
+            .set_limit_kbps(if settings.limit_download {
+                settings.download_kbps
+            } else {
+                0
+            });
+        Self::persist_settings(&settings);
+        *self.settings.write().await = settings;
     }
 
     pub fn emit_path_status_changed(self: &Arc<Self>, abs_path: String, status: String, pinned: bool) {
@@ -442,6 +816,7 @@ impl DaemonState {
             .with_inode_locks(cache.inode_locks())
             .with_pause_flag(self.global_paused.clone())
             .with_wake(transfer_wake.clone())
+            .with_bandwidth_limiters(self.upload_limiter.clone(), self.download_limiter.clone())
             .with_progress_callback(Arc::new(move |p| {
                 state_prog.emit_transfer_progress(p);
             }))
@@ -472,6 +847,56 @@ impl DaemonState {
                 .await;
         });
 
+        // 4. Background Mirror / Hybrid / Local Backup Watcher
+        let mirror_store = store.clone();
+        let mirror_cancel = account_cancel.clone();
+        let mirror_poller_wake = poller_wake.clone();
+        let mirror_transfer_wake = transfer_wake.clone();
+        let mirror_ignore_raw = self.settings.read().await.ignore_raw_photos;
+        let mirror_task = tokio::spawn(async move {
+            let dirs = mirror_store
+                .list_hybrid_and_backup_dirs()
+                .await
+                .unwrap_or_default();
+            if dirs.is_empty() {
+                return;
+            }
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let echo_guard = EchoGuard::new();
+            let mut watchers = Vec::new();
+            for d in dirs {
+                let p = PathBuf::from(&d);
+                if !p.is_dir() {
+                    continue;
+                }
+                match start_mirror_watcher(p, mirror_ignore_raw, echo_guard.clone(), tx.clone()) {
+                    Ok(w) => watchers.push(w),
+                    Err(err) => warn!(dir = %d, error = %err, "failed to start mirror watcher"),
+                }
+            }
+            drop(tx);
+            loop {
+                tokio::select! {
+                    _ = mirror_cancel.cancelled() => break,
+                    ev = rx.recv() => {
+                        match ev {
+                            Some(MirrorFsEvent::WatchLimitReached(msg)) => {
+                                warn!("{msg}");
+                            }
+                            Some(MirrorFsEvent::CreatedOrModified(_))
+                            | Some(MirrorFsEvent::Removed(_))
+                            | Some(MirrorFsEvent::Moved { .. }) => {
+                                mirror_poller_wake.notify_one();
+                                mirror_transfer_wake.notify_one();
+                            }
+                            None => break,
+                        }
+                    }
+                }
+            }
+            drop(watchers);
+        });
+
         let runtime = Arc::new(AccountRuntime {
             account_id: account_id.clone(),
             email: email.clone(),
@@ -486,7 +911,7 @@ impl DaemonState {
             transfer_wake,
             cache_max_bytes,
             cancel: account_cancel,
-            worker_handles: Mutex::new(vec![poller_task, worker_task, janitor_task]),
+            worker_handles: Mutex::new(vec![poller_task, worker_task, janitor_task, mirror_task]),
             mount_handle: Mutex::new(mount_handle),
         });
 
@@ -776,13 +1201,14 @@ impl DaemonState {
         filter: &str,
         limit: u32,
     ) -> Result<Vec<SearchResultDto>> {
-        let accounts = self.accounts.read().await;
         let targets: Vec<Arc<AccountRuntime>> = if account_id.is_empty() {
-            accounts.values().cloned().collect()
+            let accounts = self.accounts.read().await;
+            let mut list: Vec<_> = accounts.values().cloned().collect();
+            list.sort_by(|a, b| a.account_id.cmp(&b.account_id));
+            list
         } else {
-            accounts.get(account_id).cloned().into_iter().collect()
+            vec![self.target_account(account_id).await?]
         };
-        drop(accounts);
 
         let mut results = Vec::new();
         for rt in targets {
@@ -791,6 +1217,45 @@ impl DaemonState {
         }
         results.truncate(limit as usize);
         Ok(results)
+    }
+
+    /// Listens for `org.freedesktop.UDisks2` block device mount events on system D-Bus.
+    /// Exits quietly when system D-Bus or UDisks2 is unavailable.
+    pub fn spawn_udisks2_monitor(self: &Arc<Self>) -> JoinHandle<()> {
+        let state = self.clone();
+        let cancel = self.cancel.clone();
+        tokio::spawn(async move {
+            let Ok(conn) = zbus::Connection::system().await else {
+                info!("system D-Bus unavailable; UDisks2 USB monitor disabled");
+                return;
+            };
+            let Ok(rule) = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .sender("org.freedesktop.UDisks2")
+                .and_then(|b| b.interface("org.freedesktop.DBus.ObjectManager"))
+                .and_then(|b| b.member("InterfacesAdded"))
+                .map(|b| b.build())
+            else {
+                return;
+            };
+            let Ok(mut stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(16)).await
+            else {
+                info!("UDisks2 signal subscription unavailable; USB monitor disabled");
+                return;
+            };
+            use futures_util::StreamExt;
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => break,
+                    msg = stream.next() => {
+                        let Some(Ok(_msg)) = msg else { break; };
+                        if state.get_settings().await.prompt_usb {
+                            info!("UDisks2 device event observed");
+                        }
+                    }
+                }
+            }
+        })
     }
 
     pub fn set_global_paused(&self, paused: bool) {
@@ -994,5 +1459,165 @@ mod tests {
             elapsed < Duration::from_millis(1500),
             "shutdown took {elapsed:?}, expected <1.5s"
         );
+    }
+
+    #[tokio::test]
+    async fn phase3_daemon_sync_roots_conflicts_usb_and_settings() {
+        let server = MockServer::start().await;
+        let dir = tempdir().unwrap();
+        let mount_path = dir.path().join("GoogleDrive/p3@example.com");
+        let cache_dir = dir.path().join("cache");
+        let hybrid_dir = dir.path().join("hybrid_docs");
+        std::fs::create_dir_all(&hybrid_dir).unwrap();
+
+        let store = AccountStore::open("acc-p3", &dir.path().join("p3.db"))
+            .await
+            .unwrap();
+        ingest_files_batch(
+            &store,
+            "p3@example.com",
+            &[
+                DriveFile {
+                    id: "dir-projects".into(),
+                    name: "Projects".into(),
+                    mime_type: "application/vnd.google-apps.folder".into(),
+                    parents: vec!["root".into()],
+                    drive_id: None,
+                    size: None,
+                    md5_checksum: None,
+                    created_time: Some("2026-01-01T00:00:00Z".into()),
+                    modified_time: None,
+                    head_revision_id: None,
+                    trashed: false,
+                    capabilities: Some(DriveCapabilities { can_edit: true }),
+                    web_view_link: None,
+                    shared_with_me_time: None,
+                    resource_key: None,
+                    shortcut_details: None,
+                },
+                DriveFile {
+                    id: "file-notes".into(),
+                    name: "notes.md".into(),
+                    mime_type: "text/markdown".into(),
+                    parents: vec!["dir-projects".into()],
+                    drive_id: None,
+                    size: Some("42".into()),
+                    md5_checksum: Some("abc".into()),
+                    created_time: Some("2026-01-01T00:00:00Z".into()),
+                    modified_time: None,
+                    head_revision_id: Some("rev-1".into()),
+                    trashed: false,
+                    capabilities: Some(DriveCapabilities { can_edit: true }),
+                    web_view_link: None,
+                    shared_with_me_time: None,
+                    resource_key: None,
+                    shortcut_details: None,
+                },
+            ],
+            None,
+        )
+        .await
+        .unwrap();
+
+        let secrets = Arc::new(MemorySecretStore::new());
+        let state = Arc::new(DaemonState::new(secrets, OAuthConfig::default()).unwrap());
+        let account_cancel = state.cancel.child_token();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = DriveClient::with_base_url(
+            http,
+            server.uri(),
+            Arc::new(StaticTokenProvider("tok".into())),
+            RetryPolicy::fast_for_tests(),
+        )
+        .with_cancel_token(account_cancel.clone());
+
+        let rt = state
+            .spawn_account_runtime(
+                "acc-p3".into(),
+                "p3@example.com".into(),
+                "P3".into(),
+                mount_path,
+                cache_dir,
+                store.clone(),
+                client,
+                account_cancel,
+                false,
+            )
+            .await
+            .unwrap();
+
+        // Sync mode persistence
+        rt.set_sync_mode("mirror").await.unwrap();
+        assert_eq!(rt.summary(false).await.sync_mode, "mirror");
+        assert!(rt.set_sync_mode("bogus").await.is_err());
+
+        // Remote folder tree & hybrid mapping & selective sync rules
+        let tree = state.list_remote_folder_tree("acc-p3", "root").await.unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "Projects");
+
+        let root_id = state
+            .add_hybrid_folder_mapping(
+                "acc-p3",
+                "dir-projects",
+                hybrid_dir.to_str().unwrap(),
+                "bidirectional",
+            )
+            .await
+            .unwrap();
+        state
+            .set_selective_sync_rules(
+                "acc-p3",
+                root_id,
+                vec![SyncFilterRule {
+                    remote_folder_id: "dir-projects".into(),
+                    rule_type: "exclude".into(),
+                    recursive: true,
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(state.list_sync_roots("acc-p3").await.unwrap().len(), 1);
+        state.remove_sync_root("acc-p3", root_id, true).await.unwrap();
+        assert!(state.list_sync_roots("acc-p3").await.unwrap().is_empty());
+
+        // Conflict resolution
+        let note = store.get_item_by_file_id("file-notes").await.unwrap().unwrap();
+        let conflict = store
+            .record_conflict(note.inode, "edit_edit", "/tmp/copy.md", Some("rev-2"), None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(state
+            .resolve_conflict("wrong-acc", conflict.id, "keep_local")
+            .await
+            .is_err());
+        state
+            .resolve_conflict("acc-p3", conflict.id, "keep_local")
+            .await
+            .unwrap();
+        assert!(state.get_unresolved_conflicts().await.is_empty());
+
+        // Bandwidth limits & settings
+        state.set_bandwidth_limits(256, 1024).await;
+        let s = state.get_settings().await;
+        assert!(s.limit_upload && s.upload_kbps == 256);
+        assert!(s.limit_download && s.download_kbps == 1024);
+
+        // USB prompt lifecycle
+        state
+            .register_usb_prompt(UsbDevicePrompt {
+                device_uuid: "uuid-usb-1".into(),
+                label: "BACKUP".into(),
+                mount_path: "/run/media/jason/BACKUP".into(),
+                total_bytes: 64_000_000_000,
+            })
+            .await;
+        assert_eq!(state.list_usb_prompts().await.len(), 1);
+        state.respond_usb_prompt("uuid-usb-1", "backup").await.unwrap();
+        assert!(state.list_usb_prompts().await.is_empty());
+        assert_eq!(state.list_usb_devices().await[0].state, "backing_up");
+
+        state.graceful_shutdown(false).await;
     }
 }

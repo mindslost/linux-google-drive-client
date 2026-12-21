@@ -1,0 +1,12 @@
+{
+  "name": "gdrive-omarchy",
+  "splitPackages": [
+    "gdrive-omarchy-daemon",
+    "gdrive-omarchy-ui",
+    "gdrive-omarchy-folio"
+  ],
+  "arch": ["x86_64", "aarch64"],
+  "upstream": {
+    "watch": "https://github.com/omacom/linux-google-drive-client/releases"
+  }
+}

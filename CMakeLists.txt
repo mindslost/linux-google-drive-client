@@ -26,7 +26,7 @@ install(FILES data/desktop/gdrive-open.desktop data/desktop/gdrive-ui.desktop
 install(FILES data/sysctl/90-gdrive-inotify.conf
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/sysctl.d)
 install(FILES data/hypr/gdrive-rules.lua
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/gdrive-omarchy/hypr)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/omarchy/hypr)
 
 # Folio v1 plugin payload
 install(FILES

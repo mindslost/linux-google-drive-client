@@ -54,6 +54,8 @@ async fn main() -> Result<()> {
         warn!(error = %err, "error loading stored accounts on startup");
     }
 
+    let _udisks_task = state.spawn_udisks2_monitor();
+
     wait_for_shutdown_signal().await;
     let shutdown_start = std::time::Instant::now();
     info!("shutdown signal received; cancelling transfers, unmounting FUSE3, and checkpointing SQLite WAL");

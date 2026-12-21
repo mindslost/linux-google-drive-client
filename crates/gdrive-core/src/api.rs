@@ -15,7 +15,7 @@ use serde_json::json;
 use thiserror::Error;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::auth::{AuthError, OAuthClient, OAuthConfig};
 use crate::db::FOLDER_MIME_TYPE;
@@ -513,50 +513,71 @@ impl DriveClient {
         Ok(all)
     }
 
+    pub async fn list_files_bootstrap_page(
+        &self,
+        query: &str,
+        drive_id: Option<&str>,
+        page_token: Option<&str>,
+    ) -> Result<(Vec<DriveFile>, Option<String>), ApiError> {
+        let url = format!("{}/drive/v3/files", self.base_url);
+        let fields_param = format!("nextPageToken,files({FILE_FIELDS})");
+        let resp = self
+            .send_with_retry(|http, token| {
+                let mut req = http.get(&url).bearer_auth(token).query(&[
+                    ("q", query),
+                    ("pageSize", "1000"),
+                    ("supportsAllDrives", "true"),
+                    ("fields", fields_param.as_str()),
+                ]);
+                if let Some(did) = drive_id {
+                    req = req.query(&[
+                        ("includeItemsFromAllDrives", "true"),
+                        ("corpora", "drive"),
+                        ("driveId", did),
+                    ]);
+                } else {
+                    req = req.query(&[
+                        ("includeItemsFromAllDrives", "false"),
+                        ("corpora", "user"),
+                    ]);
+                }
+                if let Some(pt) = page_token {
+                    req = req.query(&[("pageToken", pt)]);
+                }
+                req
+            })
+            .await?;
+
+        let parsed: FilesListResponse = resp.json().await?;
+        let next = parsed.next_page_token.filter(|s| !s.is_empty());
+        Ok((parsed.files, next))
+    }
+
     pub async fn list_files_bootstrap(
         &self,
         query: &str,
         drive_id: Option<&str>,
     ) -> Result<Vec<DriveFile>, ApiError> {
-        let url = format!("{}/drive/v3/files", self.base_url);
-        let fields_param = format!("nextPageToken,files({FILE_FIELDS})");
         let mut all = Vec::new();
         let mut page_token: Option<String> = None;
+        let mut page: u32 = 0;
 
         loop {
-            let resp = self
-                .send_with_retry(|http, token| {
-                    let mut req = http.get(&url).bearer_auth(token).query(&[
-                        ("q", query),
-                        ("pageSize", "1000"),
-                        ("supportsAllDrives", "true"),
-                        ("fields", fields_param.as_str()),
-                    ]);
-                    if let Some(did) = drive_id {
-                        req = req.query(&[
-                            ("includeItemsFromAllDrives", "true"),
-                            ("corpora", "drive"),
-                            ("driveId", did),
-                        ]);
-                    } else {
-                        req = req.query(&[
-                            ("includeItemsFromAllDrives", "false"),
-                            ("corpora", "user"),
-                        ]);
-                    }
-                    if let Some(ref pt) = page_token {
-                        req = req.query(&[("pageToken", pt.as_str())]);
-                    }
-                    req
-                })
+            let (files, next) = self
+                .list_files_bootstrap_page(query, drive_id, page_token.as_deref())
                 .await?;
-
-            let parsed: FilesListResponse = resp.json().await?;
-            debug!(count = parsed.files.len(), drive_id = ?drive_id, "fetched bootstrap file page");
-            all.extend(parsed.files);
-            match parsed.next_page_token {
-                Some(next) if !next.is_empty() => page_token = Some(next),
-                _ => break,
+            page += 1;
+            all.extend(files);
+            tracing::info!(
+                page,
+                total = all.len(),
+                drive_id = ?drive_id,
+                has_more = next.is_some(),
+                "fetched bootstrap file page"
+            );
+            match next {
+                Some(pt) => page_token = Some(pt),
+                None => break,
             }
         }
         Ok(all)

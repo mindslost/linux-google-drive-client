@@ -18,6 +18,7 @@ use crate::ingest::{
 };
 
 pub const KV_BOOTSTRAP_COMPLETE: &str = "bootstrap_complete";
+pub const KV_BOOTSTRAP_USER_PAGE_TOKEN: &str = "bootstrap_user_page_token";
 pub const KV_MY_DRIVE_ROOT_ID: &str = "my_drive_root_id";
 pub const KV_MY_DRIVE_PAGE_TOKEN: &str = "my_drive_page_token";
 pub const KV_QUOTA_USED_BYTES: &str = "quota_used_bytes";
@@ -148,52 +149,19 @@ impl ChangePoller {
                     .set_shared_drive_page_token(&sd.id, &sd_token)
                     .await?;
             }
-            let sd_files = self
-                .client
-                .list_files_bootstrap("trashed = false", Some(&sd.id))
+            self.ingest_bootstrap_pages(Some(&sd.id), my_drive_root_id.as_deref(), &mut total)
                 .await?;
-            let res = ingest_files_batch_with_cache(
-                &self.store,
-                &self.account_email,
-                &sd_files,
-                my_drive_root_id.as_deref(),
-                self.cache_root.as_deref(),
-            )
-            .await?;
-            total.upserted += res.upserted;
-            total.queued_downloads += res.queued_downloads;
-            total.changed_entries.extend(res.changed_entries);
-            total.conflicts.extend(res.conflicts);
         }
 
-        // Fetch My Drive + Shared with Me items
-        let user_files = self
-            .client
-            .list_files_bootstrap("trashed = false", None)
+        // Fetch and stream My Drive + Shared with Me items straight into SQLite page-by-page
+        self.ingest_bootstrap_pages(None, my_drive_root_id.as_deref(), &mut total)
             .await?;
-        let res = ingest_files_batch_with_cache(
-            &self.store,
-            &self.account_email,
-            &user_files,
-            my_drive_root_id.as_deref(),
-            self.cache_root.as_deref(),
-        )
-        .await?;
-        total.upserted += res.upserted;
-        total.queued_downloads += res.queued_downloads;
-        total.changed_entries.extend(res.changed_entries);
-        total.conflicts.extend(res.conflicts);
 
         self.store
             .set_kv(KV_MY_DRIVE_PAGE_TOKEN, &my_drive_token)
             .await?;
+        self.store.set_kv(KV_BOOTSTRAP_USER_PAGE_TOKEN, "").await?;
         self.store.set_kv(KV_BOOTSTRAP_COMPLETE, "1").await?;
-
-        if let Some(ref cb) = self.on_changes {
-            if !total.changed_entries.is_empty() {
-                cb(total.changed_entries.clone());
-            }
-        }
 
         info!(
             email = %self.account_email,
@@ -201,6 +169,76 @@ impl ChangePoller {
             "bootstrap scan complete"
         );
         Ok(total)
+    }
+
+    async fn ingest_bootstrap_pages(
+        &self,
+        drive_id: Option<&str>,
+        my_drive_root_id: Option<&str>,
+        total: &mut IngestSummary,
+    ) -> Result<(), PollerError> {
+        let mut page_token: Option<String> = if drive_id.is_none() {
+            self.store
+                .get_kv(KV_BOOTSTRAP_USER_PAGE_TOKEN)
+                .await?
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        let mut page: u32 = 0;
+
+        if page_token.is_some() {
+            info!(
+                email = %self.account_email,
+                "resuming My Drive bootstrap from saved page token"
+            );
+        }
+
+        loop {
+            let (files, next) = self
+                .client
+                .list_files_bootstrap_page("trashed = false", drive_id, page_token.as_deref())
+                .await?;
+            page += 1;
+            let page_count = files.len();
+            if !files.is_empty() {
+                let res = ingest_files_batch_with_cache(
+                    &self.store,
+                    &self.account_email,
+                    &files,
+                    my_drive_root_id,
+                    self.cache_root.as_deref(),
+                )
+                .await?;
+                total.upserted += res.upserted;
+                total.queued_downloads += res.queued_downloads;
+                // Flush change notifications per page so bootstrap memory stays O(page_size).
+                if let Some(ref cb) = self.on_changes {
+                    if !res.changed_entries.is_empty() {
+                        cb(res.changed_entries);
+                    }
+                }
+            }
+            if drive_id.is_none() {
+                let token_to_save = next.as_deref().unwrap_or("");
+                self.store
+                    .set_kv(KV_BOOTSTRAP_USER_PAGE_TOKEN, token_to_save)
+                    .await?;
+            }
+            info!(
+                page,
+                page_count,
+                upserted = total.upserted,
+                drive_id = ?drive_id,
+                has_more = next.is_some(),
+                "ingested bootstrap file page"
+            );
+            match next {
+                Some(pt) => page_token = Some(pt),
+                None => break,
+            }
+        }
+        Ok(())
     }
 
     /// Executes a single incremental `changes.list` poll across My Drive and active Shared Drives.

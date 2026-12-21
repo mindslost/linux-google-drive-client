@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use gdrive_ipc::types::{
-    ActivityEntry, ConflictInfo, DriveItemDto, SearchResultDto, SharedDriveDto,
+    ActivityEntry, ConflictInfo, DriveItemDto, RemoteFolderNode, SearchResultDto, SharedDriveDto,
+    SyncFilterRule, SyncRootDto,
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Row, SqlitePool};
@@ -188,6 +189,8 @@ pub enum StoreError {
     InvalidInput,
     #[error("cross-device link not permitted")]
     CrossDevice,
+    #[error("{0}")]
+    InvalidState(String),
 }
 
 /// Per-account SQLite WAL database handle with a single-writer pool and
@@ -219,6 +222,11 @@ impl AccountStore {
             .await?;
 
         sqlx::migrate!("./migrations").run(&writer).await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_items_pending_parent ON drive_items(parent_file_id) WHERE parent_inode IS NULL",
+        )
+        .execute(&writer)
+        .await?;
 
         let readers = SqlitePoolOptions::new()
             .max_connections(4)
@@ -1825,6 +1833,333 @@ impl AccountStore {
             });
         }
         Ok(out)
+    }
+
+    /// Resolves an unresolved conflict (`keep_local`, `keep_remote`, or `keep_both`).
+    /// Updates `drive_items`, enqueues the required upload/download transfer, and marks resolved.
+    /// Returns `Err(StoreError::NotFound)` if no unresolved conflict with `conflict_id` exists.
+    pub async fn resolve_conflict(
+        &self,
+        conflict_id: i64,
+        resolution: &str,
+    ) -> Result<(i64, Option<String>), StoreError> {
+        let mut tx = self.writer.begin().await?;
+        let row = sqlx::query(
+            "SELECT inode, local_copy_path FROM conflicts WHERE id = ?1 AND resolved = 0",
+        )
+        .bind(conflict_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+
+        let inode: i64 = row.try_get("inode")?;
+        let local_copy_path: String = row.try_get("local_copy_path")?;
+        let now = Utc::now().timestamp();
+
+        match resolution {
+            "keep_local" => {
+                // Force local copy to win: mark dirty and enqueue upload overriding base revision.
+                sqlx::query(
+                    "UPDATE drive_items SET sync_state = 'pending_up', is_dirty = 1, base_revision_id = head_revision_id WHERE inode = ?1",
+                )
+                .bind(inode)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO transfer_queue (inode, direction, priority, next_retry_at, created_at) VALUES (?1, 'upload', 20, ?2, ?2)",
+                )
+                .bind(inode)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            "keep_remote" | "keep_both" => {
+                // For both `keep_remote` and `keep_both`, pull the latest remote version to the
+                // original path; for `keep_both`, the caller keeps `local_copy_path` intact.
+                sqlx::query(
+                    "UPDATE drive_items SET sync_state = 'pending_down', is_dirty = 0, local_md5 = NULL WHERE inode = ?1",
+                )
+                .bind(inode)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query("DELETE FROM cache_extents WHERE inode = ?1")
+                    .bind(inode)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "INSERT INTO transfer_queue (inode, direction, priority, next_retry_at, created_at) VALUES (?1, 'download', 20, ?2, ?2)",
+                )
+                .bind(inode)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            other => {
+                return Err(StoreError::InvalidState(format!(
+                    "unknown conflict resolution: {other}"
+                )));
+            }
+        }
+
+        sqlx::query("UPDATE conflicts SET resolved = 1 WHERE id = ?1")
+            .bind(conflict_id)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        let copy = (!local_copy_path.is_empty()).then_some(local_copy_path);
+        Ok((inode, copy))
+    }
+
+    pub async fn list_remote_folder_tree(
+        &self,
+        parent_file_id: &str,
+    ) -> Result<Vec<RemoteFolderNode>, StoreError> {
+        let rows = if parent_file_id.is_empty() || parent_file_id == "root" {
+            sqlx::query(
+                r#"
+                SELECT p.inode, COALESCE(p.file_id, '') AS file_id,
+                       COALESCE(p.parent_file_id, 'root') AS parent_file_id,
+                       COALESCE(p.drive_id, '') AS drive_id,
+                       p.posix_name, p.mirror_mode,
+                       COALESCE(c.total, 0) AS item_count,
+                       COALESCE(c.subdirs, 0) AS subdirs,
+                       COALESCE(c.bytes, 0) AS bytes
+                FROM drive_items p
+                LEFT JOIN (
+                    SELECT parent_inode,
+                           COUNT(*) AS total,
+                           SUM(CASE WHEN is_folder = 1 THEN 1 ELSE 0 END) AS subdirs,
+                           COALESCE(SUM(remote_size), 0) AS bytes
+                    FROM drive_items
+                    WHERE trashed = 0
+                    GROUP BY parent_inode
+                ) c ON c.parent_inode = p.inode
+                WHERE p.parent_inode = ?1 AND p.is_folder = 1 AND p.trashed = 0
+                ORDER BY p.posix_name ASC
+                "#,
+            )
+            .bind(INODE_MY_DRIVE)
+            .fetch_all(&self.readers)
+            .await?
+        } else {
+            sqlx::query(
+                r#"
+                SELECT p.inode, COALESCE(p.file_id, '') AS file_id,
+                       COALESCE(p.parent_file_id, '') AS parent_file_id,
+                       COALESCE(p.drive_id, '') AS drive_id,
+                       p.posix_name, p.mirror_mode,
+                       COALESCE(c.total, 0) AS item_count,
+                       COALESCE(c.subdirs, 0) AS subdirs,
+                       COALESCE(c.bytes, 0) AS bytes
+                FROM drive_items p
+                LEFT JOIN (
+                    SELECT parent_inode,
+                           COUNT(*) AS total,
+                           SUM(CASE WHEN is_folder = 1 THEN 1 ELSE 0 END) AS subdirs,
+                           COALESCE(SUM(remote_size), 0) AS bytes
+                    FROM drive_items
+                    WHERE trashed = 0
+                    GROUP BY parent_inode
+                ) c ON c.parent_inode = p.inode
+                WHERE p.parent_file_id = ?1 AND p.is_folder = 1 AND p.trashed = 0
+                ORDER BY p.posix_name ASC
+                "#,
+            )
+            .bind(parent_file_id)
+            .fetch_all(&self.readers)
+            .await?
+        };
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let item_count: i64 = row.try_get("item_count")?;
+            let subdirs: i64 = row.try_get("subdirs")?;
+            let bytes: i64 = row.try_get("bytes")?;
+            out.push(RemoteFolderNode {
+                file_id: row.try_get("file_id")?,
+                parent_file_id: row.try_get("parent_file_id")?,
+                drive_id: row.try_get("drive_id")?,
+                name: row.try_get("posix_name")?,
+                size_bytes: bytes.max(0) as u64,
+                item_count: item_count.max(0) as u64,
+                has_children: subdirs > 0,
+                mirror_mode: row.try_get("mirror_mode")?,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn set_selective_sync_rules(
+        &self,
+        root_id: i64,
+        rules: &[SyncFilterRule],
+    ) -> Result<(), StoreError> {
+        let mut tx = self.writer.begin().await?;
+        let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM sync_roots WHERE id = ?1")
+            .bind(root_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if exists.is_none() {
+            return Err(StoreError::NotFound);
+        }
+
+        // Reset stale mirror_mode on folders previously referenced by this root's rules.
+        sqlx::query(
+            "UPDATE drive_items SET mirror_mode = 'inherit' WHERE file_id IN (SELECT remote_folder_id FROM sync_filters WHERE sync_root_id = ?1)",
+        )
+        .bind(root_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM sync_filters WHERE sync_root_id = ?1")
+            .bind(root_id)
+            .execute(&mut *tx)
+            .await?;
+
+        let now = Utc::now().timestamp();
+        for rule in rules {
+            let rule_type = match rule.rule_type.as_str() {
+                "include" | "exclude" => rule.rule_type.as_str(),
+                other => {
+                    return Err(StoreError::InvalidState(format!(
+                        "invalid sync filter rule_type: {other}"
+                    )))
+                }
+            };
+            sqlx::query(
+                "INSERT INTO sync_filters (sync_root_id, remote_folder_id, rule_type, recursive, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(root_id)
+            .bind(&rule.remote_folder_id)
+            .bind(rule_type)
+            .bind(if rule.recursive { 1i64 } else { 0i64 })
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query("UPDATE drive_items SET mirror_mode = ?1 WHERE file_id = ?2")
+                .bind(rule_type)
+                .bind(&rule.remote_folder_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn list_sync_filter_rules(
+        &self,
+        root_id: i64,
+    ) -> Result<Vec<SyncFilterRule>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT remote_folder_id, rule_type, recursive FROM sync_filters WHERE sync_root_id = ?1 ORDER BY id ASC",
+        )
+        .bind(root_id)
+        .fetch_all(&self.readers)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push(SyncFilterRule {
+                remote_folder_id: row.try_get("remote_folder_id")?,
+                rule_type: row.try_get("rule_type")?,
+                recursive: row.try_get::<i64, _>("recursive")? != 0,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn add_sync_root(
+        &self,
+        root_type: &str,
+        local_dir: &str,
+        remote_folder_id: &str,
+        direction: &str,
+        device_uuid: Option<&str>,
+    ) -> Result<i64, StoreError> {
+        let id = sqlx::query_scalar::<_, i64>(
+            r#"
+            INSERT INTO sync_roots (root_type, local_dir, remote_folder_id, direction, device_uuid, enabled)
+            VALUES (?1, ?2, ?3, ?4, ?5, 1)
+            ON CONFLICT(local_dir) DO UPDATE SET
+                root_type = excluded.root_type,
+                remote_folder_id = excluded.remote_folder_id,
+                direction = excluded.direction,
+                device_uuid = excluded.device_uuid,
+                enabled = 1
+            RETURNING id
+            "#,
+        )
+        .bind(root_type)
+        .bind(local_dir)
+        .bind(remote_folder_id)
+        .bind(direction)
+        .bind(device_uuid)
+        .fetch_one(&self.writer)
+        .await?;
+        Ok(id)
+    }
+
+    pub async fn list_sync_roots(&self) -> Result<Vec<SyncRootDto>, StoreError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, root_type, local_dir, remote_folder_id, direction,
+                   COALESCE(device_uuid, '') AS device_uuid, enabled
+            FROM sync_roots
+            ORDER BY id ASC
+            "#,
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let remote_folder_id: String = row.try_get("remote_folder_id")?;
+            let remote_label = if remote_folder_id.is_empty() || remote_folder_id == "root" {
+                "My Drive".to_string()
+            } else {
+                self.get_item_by_file_id(&remote_folder_id)
+                    .await?
+                    .map(|i| i.posix_name)
+                    .unwrap_or_else(|| remote_folder_id.clone())
+            };
+            out.push(SyncRootDto {
+                id: row.try_get("id")?,
+                account_id: self.account_id.clone(),
+                root_type: row.try_get("root_type")?,
+                local_dir: row.try_get("local_dir")?,
+                remote_folder_id,
+                remote_label,
+                direction: row.try_get("direction")?,
+                device_uuid: row.try_get("device_uuid")?,
+                enabled: row.try_get::<i64, _>("enabled")? != 0,
+                item_count: 0,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn remove_sync_root(&self, root_id: i64) -> Result<Option<String>, StoreError> {
+        let local_dir: Option<String> =
+            sqlx::query_scalar("SELECT local_dir FROM sync_roots WHERE id = ?1")
+                .bind(root_id)
+                .fetch_optional(&self.writer)
+                .await?;
+        if local_dir.is_some() {
+            sqlx::query("DELETE FROM sync_roots WHERE id = ?1")
+                .bind(root_id)
+                .execute(&self.writer)
+                .await?;
+        }
+        Ok(local_dir)
+    }
+
+    pub async fn list_hybrid_and_backup_dirs(&self) -> Result<Vec<String>, StoreError> {
+        let dirs = sqlx::query_scalar::<_, String>(
+            "SELECT local_dir FROM sync_roots WHERE enabled = 1 AND root_type IN ('mirror_drive', 'hybrid_folder_mirror', 'local_backup', 'usb_backup') ORDER BY local_dir ASC",
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        Ok(dirs)
     }
 
     pub async fn record_activity(

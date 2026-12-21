@@ -397,10 +397,34 @@ async fn handle_folio(sub: FolioCommands) {
                     }
                 }
                 "force-sync" => {
+                    let mut failed = false;
                     for p in paths {
-                        let _ = fs_proxy.force_sync_path(&p.display().to_string()).await;
+                        if fs_proxy.force_sync_path(&p.display().to_string()).await.is_err() {
+                            failed = true;
+                        }
                     }
-                    println!("{{\"notice\":\"Sync triggered.\"}}");
+                    if failed {
+                        println!("{{\"error\":\"Couldn't trigger sync for one or more paths.\"}}");
+                    } else {
+                        println!("{{\"notice\":\"Sync triggered.\"}}");
+                    }
+                }
+                "mirror-locally" => {
+                    if first.is_empty() {
+                        println!("{{\"error\":\"No folder selected.\"}}");
+                    } else {
+                        // Launch companion UI focused on Sync view for picking the local mirror root.
+                        match Command::new("gdrive-ui")
+                            .args(["--view", "sync", "--mirror-path", &first])
+                            .spawn()
+                        {
+                            Ok(_) => println!("{{\"notice\":\"Opened Google Drive mirror setup.\"}}"),
+                            Err(err) => println!(
+                                "{}",
+                                json!({ "error": format!("Couldn't launch gdrive-ui: {err}") })
+                            ),
+                        }
+                    }
                 }
                 _ => println!("{{}}"),
             }

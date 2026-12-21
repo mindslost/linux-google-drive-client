@@ -70,69 +70,94 @@ impl DaemonService {
         Ok(self.state.get_unresolved_conflicts().await)
     }
 
-    async fn resolve_conflict(&self, _conflict_id: i64, _resolution: &str) -> zbus::fdo::Result<()> {
-        Err(FdoError::NotSupported(
-            "conflict resolution lands in Phase 3".into(),
-        ))
+    async fn resolve_conflict(
+        &self,
+        account_id: &str,
+        conflict_id: i64,
+        resolution: &str,
+    ) -> zbus::fdo::Result<()> {
+        self.state
+            .resolve_conflict(account_id, conflict_id, resolution)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn set_bandwidth_limits(
         &self,
-        _upload_kbps: u64,
-        _download_kbps: u64,
+        upload_kbps: u64,
+        download_kbps: u64,
     ) -> zbus::fdo::Result<()> {
+        self.state
+            .set_bandwidth_limits(upload_kbps, download_kbps)
+            .await;
         Ok(())
     }
 
     async fn list_remote_folder_tree(
         &self,
-        _account_id: &str,
-        _parent_file_id: &str,
+        account_id: &str,
+        parent_file_id: &str,
     ) -> zbus::fdo::Result<Vec<RemoteFolderNode>> {
-        Ok(Vec::new())
+        self.state
+            .list_remote_folder_tree(account_id, parent_file_id)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn set_selective_sync_rules(
         &self,
-        _root_id: i64,
-        _rules: Vec<SyncFilterRule>,
+        account_id: &str,
+        root_id: i64,
+        rules: Vec<SyncFilterRule>,
     ) -> zbus::fdo::Result<()> {
-        Ok(())
+        self.state
+            .set_selective_sync_rules(account_id, root_id, rules)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
-    async fn list_sync_roots(&self, _account_id: &str) -> zbus::fdo::Result<Vec<SyncRootDto>> {
-        Ok(Vec::new())
+    async fn list_sync_roots(&self, account_id: &str) -> zbus::fdo::Result<Vec<SyncRootDto>> {
+        self.state
+            .list_sync_roots(account_id)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn add_hybrid_folder_mapping(
         &self,
-        _account_id: &str,
-        _remote_folder_id: &str,
-        _local_dir: &str,
-        _direction: &str,
+        account_id: &str,
+        remote_folder_id: &str,
+        local_dir: &str,
+        direction: &str,
     ) -> zbus::fdo::Result<i64> {
-        Err(FdoError::NotSupported(
-            "hybrid folder mappings land in Phase 3".into(),
-        ))
+        self.state
+            .add_hybrid_folder_mapping(account_id, remote_folder_id, local_dir, direction)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn add_local_backup_root(
         &self,
-        _account_id: &str,
-        _local_dir: &str,
-        _direction: &str,
+        account_id: &str,
+        local_dir: &str,
+        direction: &str,
     ) -> zbus::fdo::Result<i64> {
-        Err(FdoError::NotSupported(
-            "local backup roots land in Phase 3".into(),
-        ))
+        self.state
+            .add_local_backup_root(account_id, local_dir, direction)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn remove_sync_root(
         &self,
-        _root_id: i64,
-        _keep_local_files: bool,
+        account_id: &str,
+        root_id: i64,
+        keep_local_files: bool,
     ) -> zbus::fdo::Result<()> {
-        Ok(())
+        self.state
+            .remove_sync_root(account_id, root_id, keep_local_files)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn search_items(
@@ -149,35 +174,26 @@ impl DaemonService {
     }
 
     async fn list_usb_prompts(&self) -> zbus::fdo::Result<Vec<UsbDevicePrompt>> {
-        Ok(Vec::new())
+        Ok(self.state.list_usb_prompts().await)
     }
 
     async fn list_usb_devices(&self) -> zbus::fdo::Result<Vec<UsbDeviceDto>> {
-        Ok(Vec::new())
+        Ok(self.state.list_usb_devices().await)
     }
 
-    async fn respond_usb_prompt(&self, _device_uuid: &str, _action: &str) -> zbus::fdo::Result<()> {
-        Ok(())
+    async fn respond_usb_prompt(&self, device_uuid: &str, action: &str) -> zbus::fdo::Result<()> {
+        self.state
+            .respond_usb_prompt(device_uuid, action)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn get_settings(&self) -> zbus::fdo::Result<AppSettingsDto> {
-        Ok(AppSettingsDto {
-            limit_upload: false,
-            upload_kbps: 0,
-            limit_download: false,
-            download_kbps: 0,
-            proxy_mode: "auto".into(),
-            autostart: true,
-            prompt_usb: true,
-            differential_uploads: true,
-            ignore_raw_photos: false,
-            folio_thumbnails: true,
-            oauth_mode: "byoc".into(),
-            byoc_client_id: String::new(),
-        })
+        Ok(self.state.get_settings().await)
     }
 
-    async fn update_settings(&self, _settings: AppSettingsDto) -> zbus::fdo::Result<()> {
+    async fn update_settings(&self, settings: AppSettingsDto) -> zbus::fdo::Result<()> {
+        self.state.update_settings(settings).await;
         Ok(())
     }
 
@@ -227,13 +243,13 @@ impl AccountService {
     }
 
     async fn set_sync_mode(&self, mode: &str) -> zbus::fdo::Result<()> {
-        match mode {
-            "stream" => Ok(()),
-            "mirror" => Err(FdoError::NotSupported(
-                "mirror sync mode lands in Phase 3".into(),
-            )),
-            other => Err(FdoError::InvalidArgs(format!("unknown sync mode: {other}"))),
+        if !matches!(mode, "stream" | "mirror") {
+            return Err(FdoError::InvalidArgs(format!("unknown sync mode: {mode}")));
         }
+        self.runtime
+            .set_sync_mode(mode)
+            .await
+            .map_err(|e| FdoError::Failed(e.to_string()))
     }
 
     async fn list_directory(&self, parent_inode: i64) -> zbus::fdo::Result<Vec<DriveItemDto>> {

@@ -243,27 +243,55 @@ pub async fn ingest_files_batch_with_cache(
     // Sort folders before files so most parents already exist in Pass 1.
     ordered.sort_by_key(|f| if f.mime_type == FOLDER_MIME_TYPE { 0u8 } else { 1u8 });
 
-    // Load known file_id -> inode/revision/dirty mapping
-    let existing_rows = sqlx::query(
-        "SELECT inode, file_id, head_revision_id, is_dirty, posix_name FROM drive_items WHERE file_id IS NOT NULL",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
+    // Load known file_id -> inode/revision/dirty mapping only for IDs referenced by this batch
+    // (avoids O(N^2) full-table scans and gigabytes of churn on 100k+ item Drives).
+    let mut lookup_ids: Vec<&str> = Vec::with_capacity(ordered.len() * 2);
+    let mut seen_lookup: HashSet<&str> = HashSet::with_capacity(ordered.len() * 2);
+    for f in &ordered {
+        if seen_lookup.insert(f.id.as_str()) {
+            lookup_ids.push(f.id.as_str());
+        }
+        if let Some(pid) = f.parents.first() {
+            if seen_lookup.insert(pid.as_str()) {
+                lookup_ids.push(pid.as_str());
+            }
+        }
+        if let Some(ref did) = f.drive_id {
+            if seen_lookup.insert(did.as_str()) {
+                lookup_ids.push(did.as_str());
+            }
+        }
+    }
+
     let mut file_id_to_inode: HashMap<String, i64> =
-        HashMap::with_capacity(existing_rows.len() + files.len());
+        HashMap::with_capacity(lookup_ids.len() + 2);
     let mut existing_revisions: HashMap<String, Option<String>> =
-        HashMap::with_capacity(existing_rows.len());
+        HashMap::with_capacity(ordered.len());
     let mut dirty_inodes: HashMap<i64, String> = HashMap::new();
-    for row in existing_rows {
-        let fid: String = row.try_get("file_id")?;
-        let ino: i64 = row.try_get("inode")?;
-        let rev: Option<String> = row.try_get("head_revision_id")?;
-        let is_dirty: i64 = row.try_get("is_dirty")?;
-        file_id_to_inode.insert(fid.clone(), ino);
-        existing_revisions.insert(fid, rev);
-        if is_dirty != 0 {
-            let pname: String = row.try_get("posix_name")?;
-            dirty_inodes.insert(ino, pname);
+
+    for chunk in lookup_ids.chunks(500) {
+        let placeholders = std::iter::repeat_n("?", chunk.len())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT inode, file_id, head_revision_id, is_dirty, posix_name FROM drive_items WHERE file_id IN ({placeholders})"
+        );
+        let mut q = sqlx::query(&sql);
+        for id in chunk {
+            q = q.bind(*id);
+        }
+        let rows = q.fetch_all(&mut *tx).await?;
+        for row in rows {
+            let fid: String = row.try_get("file_id")?;
+            let ino: i64 = row.try_get("inode")?;
+            let rev: Option<String> = row.try_get("head_revision_id")?;
+            let is_dirty: i64 = row.try_get("is_dirty")?;
+            file_id_to_inode.insert(fid.clone(), ino);
+            existing_revisions.insert(fid, rev);
+            if is_dirty != 0 {
+                let pname: String = row.try_get("posix_name")?;
+                dirty_inodes.insert(ino, pname);
+            }
         }
     }
     if let Some(root_id) = my_drive_root_id {
@@ -483,21 +511,26 @@ pub async fn ingest_files_batch_with_cache(
         if ino <= 5 || skipped_dirty_inodes.contains(&ino) {
             continue;
         }
-        let parent_inode = resolve_parent_inode(f, ino, &file_id_to_inode);
+        let parent_inode = resolve_parent_inode_opt(f, ino, &file_id_to_inode);
         let desired_name = posix_map
             .get(&f.id)
             .cloned()
             .unwrap_or_else(|| sanitize_posix_name(&f.name, &f.mime_type));
 
-        let final_name = pick_unique_posix_name(
-            &mut tx,
-            parent_inode,
-            ino,
-            &desired_name,
-            &f.id,
-            f.mime_type == FOLDER_MIME_TYPE,
-        )
-        .await?;
+        let final_name = if let Some(pinode) = parent_inode {
+            pick_unique_posix_name(
+                &mut tx,
+                pinode,
+                ino,
+                &desired_name,
+                &f.id,
+                f.mime_type == FOLDER_MIME_TYPE,
+            )
+            .await?
+        } else {
+            // Keep parent_inode = NULL with a unique staging name until its parent folder page arrives.
+            format!(".staging-{}", f.id)
+        };
 
         sqlx::query("UPDATE drive_items SET parent_inode = ?2, posix_name = ?3 WHERE inode = ?1")
             .bind(ino)
@@ -505,6 +538,48 @@ pub async fn ingest_files_batch_with_cache(
             .bind(&final_name)
             .execute(&mut *tx)
             .await?;
+
+        // If this item is a folder, attach any children that arrived on earlier pages waiting for it.
+        if f.mime_type == FOLDER_MIME_TYPE {
+            let waiting_rows = sqlx::query(
+                "SELECT inode, file_id, remote_name, mime_type, is_folder FROM drive_items WHERE parent_file_id = ?1 AND parent_inode IS NULL AND trashed = 0",
+            )
+            .bind(&f.id)
+            .fetch_all(&mut *tx)
+            .await?;
+            for wrow in waiting_rows {
+                let w_ino: i64 = wrow.try_get("inode")?;
+                if w_ino == ino {
+                    continue;
+                }
+                let w_fid: String = wrow.try_get("file_id")?;
+                let w_rname: String = wrow.try_get("remote_name")?;
+                let w_mime: String = wrow.try_get("mime_type")?;
+                let w_is_folder: i64 = wrow.try_get("is_folder")?;
+                let w_desired = sanitize_posix_name(&w_rname, &w_mime);
+                let w_final = pick_unique_posix_name(
+                    &mut tx,
+                    ino,
+                    w_ino,
+                    &w_desired,
+                    &w_fid,
+                    w_is_folder != 0,
+                )
+                .await?;
+                sqlx::query(
+                    "UPDATE drive_items SET parent_inode = ?2, posix_name = ?3 WHERE inode = ?1",
+                )
+                .bind(w_ino)
+                .bind(ino)
+                .bind(&w_final)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+
+        let Some(parent_inode) = parent_inode else {
+            continue;
+        };
 
         // Spec §4.3: newly ingested items under a pinned folder inherit pin_mode='inherited',
         // and any pinned item (explicit OR inherited) queues background chunk hydration on create/update.
@@ -784,25 +859,35 @@ fn classify_parent_key(
     "__MY_DRIVE__".into()
 }
 
-fn resolve_parent_inode(file: &DriveFile, self_inode: i64, map: &HashMap<String, i64>) -> i64 {
+fn resolve_parent_inode_opt(
+    file: &DriveFile,
+    self_inode: i64,
+    map: &HashMap<String, i64>,
+) -> Option<i64> {
     if let Some(parent_id) = file.parents.first() {
         if let Some(&ino) = map.get(parent_id) {
             if ino != self_inode {
-                return ino;
+                return Some(ino);
             }
         }
+        // Parent ID is known but hasn't arrived in an earlier page yet; wait instead of dumping into My Drive root.
+        return None;
     }
     if let Some(ref did) = file.drive_id {
         if let Some(&ino) = map.get(did) {
             if ino != self_inode {
-                return ino;
+                return Some(ino);
             }
         }
     }
     if file.shared_with_me_time.is_some() {
-        return INODE_SHARED_WITH_ME;
+        return Some(INODE_SHARED_WITH_ME);
     }
-    INODE_MY_DRIVE
+    Some(INODE_MY_DRIVE)
+}
+
+fn resolve_parent_inode(file: &DriveFile, self_inode: i64, map: &HashMap<String, i64>) -> i64 {
+    resolve_parent_inode_opt(file, self_inode, map).unwrap_or(INODE_MY_DRIVE)
 }
 
 async fn pick_unique_posix_name(

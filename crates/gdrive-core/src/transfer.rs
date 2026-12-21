@@ -22,6 +22,7 @@ use crate::db::{
     AccountStore, DriveItemRecord, InodeLocks, StoreError, TransferJob, UploadFinalizeOutcome,
     INODE_MY_DRIVE,
 };
+use crate::network::TokenBucketLimiter;
 use crate::poller::KV_MY_DRIVE_ROOT_ID;
 
 const DEFAULT_DOWNLOAD_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
@@ -62,6 +63,8 @@ pub struct TransferWorker {
     on_progress: Option<ProgressCallback>,
     on_conflict: Option<TransferConflictCallback>,
     on_path_status: Option<PathStatusCallback>,
+    upload_limiter: TokenBucketLimiter,
+    download_limiter: TokenBucketLimiter,
 }
 
 impl TransferWorker {
@@ -78,7 +81,19 @@ impl TransferWorker {
             on_progress: None,
             on_conflict: None,
             on_path_status: None,
+            upload_limiter: TokenBucketLimiter::new(0),
+            download_limiter: TokenBucketLimiter::new(0),
         }
+    }
+
+    pub fn with_bandwidth_limiters(
+        mut self,
+        upload: TokenBucketLimiter,
+        download: TokenBucketLimiter,
+    ) -> Self {
+        self.upload_limiter = upload;
+        self.download_limiter = download;
+        self
     }
 
     pub fn with_inode_locks(mut self, locks: InodeLocks) -> Self {
@@ -493,6 +508,7 @@ impl TransferWorker {
                         return Err(TransferError::SessionExpired);
                     }
                     let chunk_idx = (offset / self.upload_chunk_size as u64) + 1;
+                    self.upload_limiter.consume(chunk.len() as u64).await;
 
                     match self
                         .client
@@ -680,6 +696,7 @@ impl TransferWorker {
 
             let bytes = self.client.download_range(file_id, start, end).await?;
             let written_len = bytes.len();
+            self.download_limiter.consume(written_len as u64).await;
 
             // Acquire per-inode lock and re-verify item wasn't modified/unpinned/superseded mid-download.
             let _ino_guard = self.inode_locks.lock(item.inode).await;

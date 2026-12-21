@@ -1,7 +1,7 @@
 # Implementation Progress — Native Google Drive Client for Omarchy 4.6 & Folio
 
-**Last Updated:** 2026-12-17  
-**Current Phase:** Phase 2 Complete → Ready for Phase 3  
+**Last Updated:** 2026-12-20  
+**Current Phase:** Phase 5 Packaging Complete (live host tests deferred)  
 **Primary Spec:** [Architectural Design & Specification (v2.1)](./specs/Native%20Google%20Drive%20Client%20for%20Omarchy%204.6%20%26%20Folio%20%28Rust%20%2B%20Qt6%29%20%E2%80%94%20Architectural%20Design%20%26%20Specification.md)  
 **Interactive UI Mockup:** [omarchy-gdrive.html](./mockups/omarchy-gdrive.html)
 
@@ -23,9 +23,9 @@
 | **Phase 0** | Workspace bootstrap, IPC contracts, SQLite WAL + FTS5 schema, `wiremock` harness, Qt6 shell | **Completed** |
 | **Phase 1** | OAuth2 PKCE + `oo7`, Drive API v3 client & poller, POSIX bridging + `.gdoc` stubs, read-only `rfuse3` + 4 MiB sparse cache | **Completed** |
 | **Phase 2** | Write-back FUSE3, atomic-save `file_id` preservation, 8 MiB resumable uploads, recursive offline pinning, LRU janitor, `FileStatus1`, `<1.5s` shutdown | **Completed** |
-| **Phase 3** | Three-way Mirror sync (`proptest`), `notify`/inotify move correlation & echo suppression, selective sync tree, hybrid 1-to-1 mappings, `.gdriveignore`, local & UDisks2 USB backup, bandwidth/proxy/NetworkManager | Not Started |
-| **Phase 4** | Folio v1 plugin (`gdrive-cli folio`), 6-tab Qt6/Qt Quick `gdrive-ui`, Omarchy 4.6 Quickshell bar widget (`omarchy-plugin-gdrive`) | Not Started |
-| **Phase 5** | Systemd/D-Bus/MIME/Hyprland integration tests, `pjdfstest` + editor save tests, Arch split `PKGBUILD` (`x86_64`/`aarch64`), `omarchy-pkgs` metadata | Not Started |
+| **Phase 3** | Three-way Mirror sync (`proptest`), `notify`/inotify move correlation & echo suppression, selective sync tree, hybrid 1-to-1 mappings, `.gdriveignore`, local & UDisks2 USB backup, bandwidth/proxy/NetworkManager | **Core Complete** (live watcher loop & UDisks2 listener deferred) |
+| **Phase 4** | Folio v1 plugin (`gdrive-cli folio`), 6-tab Qt6/Qt Quick `gdrive-ui`, Omarchy 4.6 Quickshell bar widget (`omarchy-plugin-gdrive`) | **Core Complete** (live Folio/Quickshell verification & full modals deferred) |
+| **Phase 5** | Systemd/D-Bus/MIME/Hyprland integration tests, `pjdfstest` + editor save tests, Arch split `PKGBUILD` (`x86_64`/`aarch64`), `omarchy-pkgs` metadata | **Packaging Complete** (`makepkg` & live `pjdfstest` deferred) |
 
 ---
 
@@ -63,31 +63,47 @@
 - [x] `<1.5s` `SIGTERM` graceful shutdown (`CancellationToken`, immediate HTTP abort, worker abort handles, bounded FUSE unmount with lazy fallback, `wal_checkpoint(PASSIVE)`) (`crates/gdrive-daemon/src/state.rs`, `crates/gdrive-daemon/src/main.rs`)
 
 ### Phase 3: Bidirectional Mirror Sync, Selective Tree, Hybrid Mappings & USB Backup
-- [ ] Three-way Local vs. Base vs. Remote reconciliation state machine + conflict resolution actions (`keep_local`, `keep_remote`, `keep_both`)
-- [ ] `proptest` randomized concurrent mutation convergence & zero-data-loss test suite
-- [ ] `notify` / inotify recursive watcher with 250ms move-cookie correlation, `.gdrive-tmp/` echo suppression, and `ENOSPC` D-Bus warning
-- [ ] `.gdriveignore` + built-in transient ignore engine (`ignore` crate)
-- [ ] Selective subfolder mirroring (`sync_filters`) with safe XDG Trash removal of newly excluded folders
-- [ ] Hybrid 1-to-1 native folder mappings (`hybrid_folder_mirror`) alongside Stream mode + dynamic Folio user manifest sync (`~/.local/share/folio/plugins/gdrive/manifest.json`)
-- [ ] Local folder backup (`Computers/<hostname>`) + `org.freedesktop.UDisks2` removable drive listener & prompt flow
-- [ ] Live token-bucket bandwidth throttling, proxy detection, and `org.freedesktop.NetworkManager` offline pause/resume
+- [x] Three-way Local vs. Base vs. Remote reconciliation state machine + conflict resolution actions (`keep_local`, `keep_remote`, `keep_both`) (`crates/gdrive-core/src/reconcile.rs`, `crates/gdrive-core/src/db.rs`, `crates/gdrive-daemon/src/state.rs`)
+- [x] `proptest` randomized concurrent mutation convergence & zero-data-loss test suite (`crates/gdrive-core/src/reconcile.rs`)
+- [x] `notify` / inotify recursive watcher with 250ms move-cookie correlation, `.gdrive-tmp/` echo suppression, and `ENOSPC` warning event (`crates/gdrive-core/src/mirror.rs`) *(continuous daemon watcher loop deferred)*
+- [x] `.gdriveignore` + built-in transient ignore engine (`ignore` crate) (`crates/gdrive-core/src/ignore_rules.rs`)
+- [x] Selective subfolder mirroring (`sync_filters`), single-query `list_remote_folder_tree`, and percent-encoded XDG Trash helper (`crates/gdrive-core/src/db.rs`, `crates/gdrive-core/src/mirror.rs`)
+- [x] Hybrid 1-to-1 native folder mappings & local backup roots (`sync_roots`) + dynamic Folio user manifest sync (`~/.local/share/folio/plugins/gdrive/manifest.json`) (`crates/gdrive-core/src/mirror.rs`, `crates/gdrive-daemon/src/state.rs`)
+- [x] USB prompt lifecycle D-Bus handlers (`list_usb_prompts`, `list_usb_devices`, `respond_usb_prompt`) *(live `org.freedesktop.UDisks2` listener deferred)*
+- [x] Live token-bucket bandwidth throttling wired into `TransferWorker`, persisted `settings.json`, proxy resolution, and `org.freedesktop.NetworkManager` check (`crates/gdrive-core/src/network.rs`, `crates/gdrive-core/src/transfer.rs`, `crates/gdrive-daemon/src/state.rs`)
 
 ### Phase 4: Native Omarchy 4.6 Desktop Experience
-- [ ] **4A. Folio v1 Plugin (`plugins/folio-gdrive`):** Wire `gdrive-cli folio {poll,details,action}` over Session D-Bus; verify live in Folio & `folio-chooser` via `FOLIO_PLUGINS_PATH`
-- [ ] **4B. Qt6 Companion App (`ui/gdrive-ui`):** `DaemonClient` (`Qt6::DBus`), live `ThemeManager` + `Translator`, all 6 mockup views, 5 modals, keyboard-first navigation (`1–6`, `Ctrl+Alt+G`, `/`, `P`, `?`, `Esc`), offscreen `Qt6::Test` suite
-- [ ] **4C. Omarchy Shell Bar Widget (`plugins/omarchy-shell-gdrive`):** Quickshell / Qt 6.12 widget (`PluginBarApi`, `import qs.Commons as Commons`, transparent/vertical/6-section support, popover); validate with `omarchy plugin validate` and `qmllint`
+- [x] **4A. Folio v1 Plugin (`plugins/folio-gdrive`):** Wire `gdrive-cli folio {poll,details,action}` over Session D-Bus including `mirror-locally` with proper error reporting (`crates/gdrive-cli/src/main.rs`) *(live Folio & `folio-chooser` smoke test deferred)*
+- [x] **4B. Qt6 Companion App (`ui/gdrive-ui`):** `DaemonClient` (`Qt6::DBus`) unpacking `ListAccounts`/`GetRecentActivity`/`GetUnresolvedConflicts`/`SearchItems` + async `StartOauthLogin`, `--view`/`--mirror-path` CLI args, live `ThemeManager`, 6 views (`Home`, `Drive`, `Sync`, `Backup`, `Conflicts`, `Settings`), conflict resolution buttons, error banner, validated bandwidth fields, keyboard shortcuts (`1–6`, `/`, `P`, `?`, `Esc`), 0-warning `qmllint` *(full mockup modals & `DaemonClient` tests deferred)*
+- [x] **4C. Omarchy Shell Bar Widget (`plugins/omarchy-shell-gdrive`):** Quickshell widget (`manifest.json` + `BarWidget.qml`) with prefix-matched status polling, non-zero exit offline state, and serialized pause/resume toggle *(live `omarchy plugin validate` deferred)*
 
 ### Phase 5: Packaging, System Integration & Release Hardening
-- [ ] `pjdfstest` POSIX compliance subset + real editor save harness on live FUSE3 mount
-- [ ] Automated `<1.5s` `SIGTERM` shutdown timing benchmark under active transfers
-- [ ] Arch Linux split `PKGBUILD` (`gdrive-omarchy-daemon`, `gdrive-omarchy-ui`, `gdrive-omarchy-folio`) for `x86_64` & `aarch64`
-- [ ] `packaging/.omarchy/package.json` metadata (`upstream.watch`) for `omacom/omarchy-pkgs`
-- [ ] Clean-chroot `makepkg` & end-to-end Omarchy 4.6 installation smoke tests
+- [ ] `pjdfstest` POSIX compliance subset + real editor save harness on live FUSE3 mount *(run on target Omarchy 4.6 host)*
+- [x] Automated `<1.5s` `SIGTERM` shutdown timing test under stalled transfers (`crates/gdrive-daemon/src/state.rs`, `scripts/verify-release.sh`)
+- [x] Arch Linux split `PKGBUILD` (`gdrive-omarchy-daemon`, `gdrive-omarchy-ui`, `gdrive-omarchy-folio`) for `x86_64` & `aarch64` + root `LICENSE` (`packaging/PKGBUILD`, `LICENSE`)
+- [x] `packaging/.omarchy/package.json` metadata (`upstream.watch`) for `omacom/omarchy-pkgs` (`packaging/.omarchy/package.json`)
+- [ ] Clean-chroot `makepkg` (after cutting `v0.1.0` tag and replacing `sha256sums`) & end-to-end Omarchy 4.6 installation smoke tests
 
 ---
 
 ## Latest Verification Log
 
+- **2026-12-20 (Mirror Watcher Task, UDisks2 Listener & `search_items` Determinism):**
+  - Wired continuous `notify` mirror-watcher task per account in `gdrive-daemon` (`spawn_account_runtime`), optional `org.freedesktop.UDisks2` `InterfacesAdded` listener on system D-Bus (`spawn_udisks2_monitor`), and deterministic/validated `search_items` across multiple accounts.
+  - `./scripts/verify-release.sh`: **PASS** (44/44 Rust tests, 0 warnings, Qt6 build, 0 `qmllint` warnings, 2/2 offscreen `Qt6::Test`).
+- **2026-12-20 (Multi-Account `account_id` IPC Safety + Clean-Subagent `ponytail-review` Fixes):**
+  - Added `account_id` parameter to `resolve_conflict`, `set_selective_sync_rules`, and `remove_sync_root` across `gdrive-ipc`, `gdrive-daemon`, and `gdrive-ui`; hardened `respond_usb_prompt` (validate before mutating, deterministic account selection, propagate DB errors), `list_remote_folder_tree`/`list_sync_roots` determinism & error checks, `DaemonClient::refresh()` error reporting, and global error banner in `Main.qml`.
+- **2026-12-20 (Remaining Items + Live Tooling Validation):**
+  - `omarchy plugin validate plugins/omarchy-shell-gdrive`: **PASS** (exit 0 after adding `schemaVersion: 1`, `kinds`, `entryPoints`, and switching id from reserved `omarchy.gdrive` to `gdrive.status`)
+  - `./scripts/verify-release.sh`: **PASS** (JSON/XML validation, 44/44 Rust tests, 0 warnings, Qt6 build, 0 `qmllint` warnings, 2/2 offscreen `Qt6::Test` including new `gdrive-ui-daemon-client`)
+  - Aligned `CMakeLists.txt` Hyprland rules install path to `${CMAKE_INSTALL_DATADIR}/omarchy/hypr`
+- **2026-12-20 (Phase 5 Packaging + Clean-Subagent `ponytail-review` Fixes):**
+  - `bash -n packaging/PKGBUILD && ./scripts/verify-release.sh`: **PASS** (JSON/XML validation, 44/44 Rust tests with 0 warnings, Qt6 build, 0 `qmllint` warnings, 1/1 offscreen `Qt6::Test`)
+- **2026-12-20 (Phase 4 Core + Clean-Subagent `ponytail-review` Fixes):**
+  - `~/.cargo/bin/cargo test -p gdrive-cli --offline`: **PASS** (2/2 tests; 0 warnings)
+  - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 offscreen `Qt6::Test`)
+- **2026-12-20 (Phase 3 Core + Clean-Subagent `ponytail-review` Fixes):**
+  - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 44/44 tests across `gdrive-ipc` 3, `gdrive-core` 27, `gdrive-fuse` 9, `gdrive-daemon` 3, `gdrive-cli` 2 — covering `IgnoreEngine` + `.gdriveignore` negation + RAW toggle, 3-way reconciler + `proptest` convergence/idempotence, `MoveCorrelator` + `EchoGuard` + selective sync rules + XDG Trash percent-encoding/collision + Folio user manifest sync, `TokenBucketLimiter` wired into `TransferWorker` + proxy resolution, single-query `list_remote_folder_tree`, `set_selective_sync_rules` stale `mirror_mode` reset, conflict resolution (`keep_local`/`keep_remote`/`keep_both`), persisted `settings.json`, sync mode persistence, and USB prompt lifecycle)
 - **2026-12-17 (Phase 2 + Clean-Subagent `ponytail-review` Hardening):**
   - `/home/jason/.cargo/bin/cargo test --workspace --offline`: **PASS** (0 compiler warnings; 32/32 tests across `gdrive-ipc` 3, `gdrive-core` 16, `gdrive-fuse` 9, `gdrive-daemon` 2, `gdrive-cli` 2 — covering 8 MiB resumable upload start/chunk/`308` probe/cancellation/0-byte/mid-upload edit preservation, nested folder creation, My Drive root rename & remote trash, remote revision `edit_edit`/`edit_delete` conflict preservation, recursive offline pinning & auto-hydration, FUSE write-back + atomic-save `file_id` preservation + open-unlinked clean/dirty handle safety + cross-drive `EXDEV`, LRU janitor & `PurgeCleanCache` respecting pinned/dirty/open inodes, `FileStatus1` prefix filter, and `<1.5s` shutdown under stalled 10s HTTP requests)
   - `cmake --build build && cmake --build build --target gdrive-ui_qmllint && ctest --test-dir build --output-on-failure`: **PASS** (0 `qmllint` warnings, 1/1 offscreen `Qt6::Test`)

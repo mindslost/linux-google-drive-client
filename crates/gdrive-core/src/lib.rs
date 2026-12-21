@@ -1,9 +1,13 @@
 pub mod api;
 pub mod auth;
 pub mod db;
+pub mod ignore_rules;
 pub mod ingest;
+pub mod mirror;
+pub mod network;
 pub mod paths;
 pub mod poller;
 pub mod posix;
+pub mod reconcile;
 pub mod secrets;
 pub mod transfer;

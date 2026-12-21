@@ -20,7 +20,12 @@ pub trait Daemon1 {
     fn get_global_paused(&self) -> zbus::Result<bool>;
     fn get_recent_activity(&self, limit: u32) -> zbus::Result<Vec<ActivityEntry>>;
     fn get_unresolved_conflicts(&self) -> zbus::Result<Vec<ConflictInfo>>;
-    fn resolve_conflict(&self, conflict_id: i64, resolution: &str) -> zbus::Result<()>;
+    fn resolve_conflict(
+        &self,
+        account_id: &str,
+        conflict_id: i64,
+        resolution: &str,
+    ) -> zbus::Result<()>;
     fn set_bandwidth_limits(&self, upload_kbps: u64, download_kbps: u64) -> zbus::Result<()>;
     fn list_remote_folder_tree(
         &self,
@@ -29,6 +34,7 @@ pub trait Daemon1 {
     ) -> zbus::Result<Vec<RemoteFolderNode>>;
     fn set_selective_sync_rules(
         &self,
+        account_id: &str,
         root_id: i64,
         rules: Vec<SyncFilterRule>,
     ) -> zbus::Result<()>;
@@ -46,7 +52,12 @@ pub trait Daemon1 {
         local_dir: &str,
         direction: &str,
     ) -> zbus::Result<i64>;
-    fn remove_sync_root(&self, root_id: i64, keep_local_files: bool) -> zbus::Result<()>;
+    fn remove_sync_root(
+        &self,
+        account_id: &str,
+        root_id: i64,
+        keep_local_files: bool,
+    ) -> zbus::Result<()>;
     fn search_items(
         &self,
         account_id: &str,

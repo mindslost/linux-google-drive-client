@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "gdrive.status",
+  "name": "Google Drive",
+  "version": "0.1.0",
+  "description": "Status indicator and quick controls for Google Drive on Omarchy 4.6",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  }
+}
