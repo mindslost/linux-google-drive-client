@@ -7,9 +7,10 @@ pkgdesc="Native Google Drive client for Omarchy 4.6 and Folio (Rust + Qt6)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/mindslost/linux-google-drive-client"
 license=('MIT')
+options=('!lto')
 makedepends=('cargo' 'cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland')
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('bcae7f5312936a96d99408b0a5079efe75f2761c614f9bb58c3cb0d7ebb6df1b')
 
 prepare() {
     cd "$srcdir/$pkgbase-$pkgver"
@@ -21,7 +22,8 @@ build() {
     cd "$srcdir/$pkgbase-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
-    cargo build --release --frozen --workspace
+    # Clear makepkg LDFLAGS (--as-needed) for Cargo so sqlx-macros retains libsqlite3 symbols.
+    env -u LDFLAGS cargo build --release --frozen --workspace
 
     cmake -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=None \
