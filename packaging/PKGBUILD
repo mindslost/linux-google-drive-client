@@ -10,7 +10,7 @@ license=('MIT')
 options=('!lto')
 makedepends=('cargo' 'cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland')
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('bcae7f5312936a96d99408b0a5079efe75f2761c614f9bb58c3cb0d7ebb6df1b')
+sha256sums=('0a42e4cd81c3b0ef6bad4eb35e650f93b91f2af979f85f45425cb8ab6bc6f780')
 
 prepare() {
     cd "$srcdir/$pkgbase-$pkgver"

@@ -1,0 +1,37 @@
+pkgbase = gdrive-omarchy
+	pkgdesc = Native Google Drive client for Omarchy 4.6 and Folio (Rust + Qt6)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/mindslost/linux-google-drive-client
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	makedepends = cmake
+	makedepends = ninja
+	makedepends = qt6-base
+	makedepends = qt6-declarative
+	makedepends = qt6-svg
+	makedepends = qt6-wayland
+	options = !lto
+	source = gdrive-omarchy-0.1.0.tar.gz::https://github.com/mindslost/linux-google-drive-client/archive/v0.1.0.tar.gz
+	sha256sums = 0a42e4cd81c3b0ef6bad4eb35e650f93b91f2af979f85f45425cb8ab6bc6f780
+
+pkgname = gdrive-omarchy-daemon
+	pkgdesc = Headless Google Drive FUSE3 sync daemon and CLI for Omarchy 4.6
+	depends = fuse3
+	depends = sqlite
+	optdepends = networkmanager: offline pause/resume integration
+	optdepends = udisks2: removable USB backup prompts
+
+pkgname = gdrive-omarchy-ui
+	pkgdesc = Qt6/Qt Quick companion app and Omarchy Shell widget for Google Drive
+	depends = gdrive-omarchy-daemon=0.1.0-1
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = qt6-svg
+	depends = qt6-wayland
+
+pkgname = gdrive-omarchy-folio
+	pkgdesc = Folio v1 plugin bundle for Google Drive
+	depends = gdrive-omarchy-daemon=0.1.0-1
