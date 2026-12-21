@@ -25,9 +25,22 @@ See [docs/progress.md](./docs/progress.md) for the full roadmap and checklist.
 - **Phase 0 (Completed):** Cargo + CMake workspace, D-Bus IPC contracts, SQLite WAL + FTS5 schema, offline `wiremock` harness, minimal Qt6/QML shell, system payloads.
 - **Phase 1 (Completed):** OAuth2 PKCE + `oo7` Secret Service, Drive API v3 client & poller, POSIX bridging & `.gdoc`/`.gsheet`/`.gslides` stubs, read-only `rfuse3` stream + 4 MiB sparse cache.
 - **Phase 2 (Completed):** Read-write write-back FUSE3, atomic-save `file_id` preservation, open-unlinked handle safety, 2s debounced 8 MiB resumable uploads, recursive offline pinning & auto-hydration, paginated LRU cache janitor & `PurgeCleanCache`, remote revision conflict detection, `FileStatus1` / `Account1` D-Bus services, and `<1.5s` `SIGTERM` shutdown.
-- **Phase 3 (Core Complete):** Three-way bidirectional Mirror reconciler (`proptest`), `notify`/inotify move correlation & echo suppression, `.gdriveignore`, selective sync tree, hybrid 1-to-1 folder mappings & dynamic Folio user manifest, XDG Trash helper, persisted settings, and live token-bucket bandwidth throttling wired into `TransferWorker`. *(Continuous daemon watcher loop and live UDisks2 listener deferred.)*
-- **Phase 4 (Core Complete):** Folio v1 `gdrive-cli folio` actions (including `mirror-locally`), 6-view Qt6 `gdrive-ui` with async `Qt6::DBus` `DaemonClient` and keyboard shortcuts, Omarchy Shell Quickshell bar widget (`plugins/omarchy-shell-gdrive`). *(Live Folio/Quickshell validation and full mockup modals deferred.)*
-- **Phase 5 (Packaging Complete):** Arch Linux split `PKGBUILD` (`gdrive-omarchy-daemon`, `gdrive-omarchy-ui`, `gdrive-omarchy-folio`) for `x86_64`/`aarch64`, root `LICENSE`, `packaging/.omarchy/package.json` (`upstream.watch`), and `scripts/verify-release.sh`. *(Clean-chroot `makepkg` and live FUSE3 `pjdfstest` run on target Omarchy 4.6 host after tagging `v0.1.0`.)*
+- **Phase 3 (Completed):** Three-way bidirectional Mirror reconciler (`proptest`), `notify`/inotify move correlation & echo suppression, `.gdriveignore`, selective sync tree, hybrid 1-to-1 folder mappings & dynamic Folio user manifest, XDG Trash helper, persisted settings, live token-bucket bandwidth throttling wired into `TransferWorker`, continuous mirror-watcher loop, and optional `org.freedesktop.UDisks2` listener.
+- **Phase 4 (Completed):** Folio v1 `gdrive-cli folio` actions (including `mirror-locally`), Folio-styled 6-tab Qt6 `gdrive-ui` (`JetBrainsMono Nerd Font`, Omarchy `colors.toml` live theming, regular Drive file browser with double-click open, interactive Selective Sync/Hybrid mappings, Backup/USB tab, full Settings toggles, Conflicts resolver, keyboard shortcuts `1–6`/`/`/`P`/`?`/`Esc`), and validated Omarchy Shell Quickshell bar widget (`gdrive.status`).
+- **Phase 5 (Completed):** Arch Linux split `PKGBUILD` (`gdrive-omarchy-daemon`, `gdrive-omarchy-ui`, `gdrive-omarchy-folio`) for `x86_64`/`aarch64`, root `LICENSE`, `packaging/.omarchy/package.json` (`upstream.watch`), `scripts/verify-release.sh`, streaming per-page SQLite bootstrap with resumable `bootstrap_user_page_token` and deferred parent attachment, and `.gdoc`/`.gsheet`/`.gslides` MIME stub browser-open fix.
+
+## Installing (`v0.1.0` Arch / Omarchy Packages)
+
+Download the split `.pkg.tar.zst` packages from the [v0.1.0 release](https://github.com/mindslost/linux-google-drive-client/releases/tag/v0.1.0) (or build them locally in `packaging/` with `makepkg`):
+
+```bash
+sudo pacman -U \
+  gdrive-omarchy-daemon-0.1.0-1-x86_64.pkg.tar.zst \
+  gdrive-omarchy-ui-0.1.0-1-x86_64.pkg.tar.zst \
+  gdrive-omarchy-folio-0.1.0-1-x86_64.pkg.tar.zst
+
+systemctl --user enable --now gdrive-daemon.service
+```
 
 ## Building & Testing
 

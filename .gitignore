@@ -21,3 +21,9 @@ compile_commands.json
 oauth.toml
 .env
 .DS_Store
+
+# Arch packaging build outputs
+packaging/src/
+packaging/pkg/
+packaging/*.tar.gz
+packaging/*.pkg.tar.zst
